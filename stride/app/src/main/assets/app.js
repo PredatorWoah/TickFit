@@ -764,15 +764,7 @@ function renderWeek() {
 }
 function renderSetup() {
   const c=state.config;
-  const curModel = geminiModel();
   const models = allModels();
-  const q = modelQuery.trim().toLowerCase();
-  const filteredModels = models.filter(m => !q || m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q));
-  const modelOptions = (() => {
-    const list = filteredModels.slice();
-    if (!q && !list.some(m => m.id === curModel)) list.unshift({ id: curModel, label: curModel + ' (current)' });
-    return list.map(m => '<option value="' + esc(m.id) + '"' + (m.id === curModel ? ' selected' : '') + '>' + esc(m.label === m.id ? m.id : m.label + ' (' + m.id + ')') + '</option>').join('');
-  })();
   const quickModels = models.slice(0, 4);
   const hasTF = !!(window.StrideFiles && window.StrideFiles.hasTickFit && window.StrideFiles.hasTickFit());
 
@@ -780,17 +772,17 @@ function renderSetup() {
     '<section class="card"><h2>Look</h2><div class="look-pick" role="group" aria-label="Look">'+
       Object.entries(LOOKS).map(([id, info]) => '<button type="button" class="look-opt look-' + id + '" data-look="' + id + '" aria-pressed="' + (look === id) + '"><b>' + esc(info.name) + '</b><small>' + esc(info.about) + '</small></button>').join('') +
     '</div></section>'+
-    '<section class="card"><div class="section-heading"><h2>Gemini AI</h2><span class="pill '+(key?'ok':'')+'">'+(key?'Key saved ✓':'Not set')+'</span></div>'+
+    '<section class="card"><div class="section-heading"><h2>Gemini AI</h2><span class="pill '+(key?'ok':'')+'" id="keyPill">'+(key?'Key saved ✓':'Not set')+'</span></div>'+
       '<p>Powers AI coach, AI quick-add, and Gemini chat. Stored privately in Android app preferences on this device.</p>'+
       '<label>API key<div class="key-row"><input id="key" type="'+(showKeyPlain?'text':'password')+'" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste Gemini API key (AIza...)" value="'+esc(key)+'"><button type="button" id="toggleKey" class="ghost">'+(showKeyPlain?'Hide':'Show')+'</button></div></label>'+
       '<div class="actions">'+button('saveKeyBtn','Save key & fetch models',true)+(key?button('clearKey','Clear key'):'')+'</div>'+
-      '<div class="model-box"><div class="section-heading"><h3>Model</h3><span class="count">'+(fetchedModels.length?fetchedModels.length+' from Google':models.length+' built-in')+'</span></div>'+
-        '<div class="quick-chips model-chips">'+quickModels.map(m=>'<button type="button" class="chip-btn" data-mchip="'+esc(m.id)+'" aria-pressed="'+(m.id===curModel)+'">'+esc(m.id.replace(/^gemini-/, ''))+'</button>').join('')+'</div>'+
-        '<input id="modelSearch" type="search" placeholder="Filter models (e.g. flash, pro, 2.5)" value="'+esc(modelQuery)+'">' +
-        '<label>Choose model<select id="modelSelect">' + (modelOptions || '<option value="'+esc(curModel)+'">No matches</option>') + '</select></label>' +
-        (modelStatus ? '<p class="filter-status" id="modelStatus" role="status">' + esc(modelStatus) + '</p>' : '') +
+      '<div class="model-box"><div class="section-heading"><h3>Model</h3><span class="count" id="modelCount">'+(fetchedModels.length?fetchedModels.length+' from Google':models.length+' built-in')+'</span></div>'+
+        '<div class="quick-chips model-chips" id="quickModelChips">'+quickModels.map(m=>'<button type="button" class="chip-btn" data-mchip="'+esc(m.id)+'" aria-pressed="'+(m.id===geminiModel())+'">'+esc(m.id.replace(/^gemini-/, ''))+'</button>').join('')+'</div>'+
+        '<input id="modelSearch" type="search" placeholder="Search models (e.g. flash, pro, 2.5)" value="'+esc(modelQuery)+'" aria-label="Search models">' +
+        '<div class="model-list" id="modelList" role="listbox" aria-label="Choose Gemini model"></div>' +
+        '<p class="filter-status" id="modelStatus" role="status"'+(modelStatus?'':' hidden')+'>' + esc(modelStatus) + '</p>' +
         '<div class="actions">'+button('fetchModelsBtn', modelsBusy ? 'Fetching models…' : fetchedModels.length ? 'Refresh models' : 'Fetch live models from Google')+'</div>'+
-        '<details class="custom-model"><summary>Or type a custom model ID</summary><label>Custom model<input id="model" autocomplete="off" autocapitalize="off" spellcheck="false" value="'+esc(curModel)+'"></label></details>' +
+        '<details class="custom-model"><summary>Or type a custom model ID</summary><label>Custom model<input id="model" autocomplete="off" autocapitalize="off" spellcheck="false" value="'+esc(geminiModel())+'"></label></details>' +
       '</div>'+
       '<label class="check"><input type="checkbox" id="sendHistory" '+(state.includeHistory?'checked':'')+'> Include up to 10 recent workout records in coaching requests</label></section>'+
     '<section class="card"><h2>TickFit sync</h2><p>'+state.history.length+' workout records · '+state.library.length+' imported exercises. Import a TickFit backup to seed your history and exercises; send workouts back in one tap.</p>'+
@@ -800,16 +792,55 @@ function renderSetup() {
     '<div class="actions">'+button('saveProfile','Save and generate week',true)+'</div></section>'+
     '<section class="card"><h2>Training evidence</h2><p>Workouts use a curated exercise list and repeatable strength sessions. Programming reference: ACSM 2026 resistance training position stand (PMID 41843416).</p></section>';
 
+  const modelListEl = document.querySelector('#modelList');
+  const modelStatusEl = document.querySelector('#modelStatus');
+  const modelInput = document.querySelector('#model');
+
+  function syncModelUI() {
+    const cur = geminiModel();
+    const list = allModels();
+    const q = modelQuery.trim().toLowerCase();
+    const filtered = list.filter(m => !q || m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q));
+    if (!q && !filtered.some(m => m.id === cur)) filtered.unshift({ id: cur, label: cur + ' (current)' });
+    document.querySelectorAll('[data-mchip]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mchip === cur)));
+    modelListEl.innerHTML = filtered.length
+      ? filtered.map(m =>
+          '<button type="button" class="model-item" role="option" aria-selected="' + (m.id === cur) + '" data-pick-model="' + esc(m.id) + '">' +
+          '<span><b>' + esc(m.label || m.id) + '</b><small>' + esc(m.id) + '</small></span>' +
+          (m.id === cur ? '<em>Active ✓</em>' : '') +
+          '</button>'
+        ).join('')
+      : '<p class="empty-state">No models match "' + esc(modelQuery) + '".</p>';
+    modelListEl.querySelectorAll('[data-pick-model]').forEach(btn => {
+      btn.onclick = () => {
+        saveModel(btn.dataset.pickModel);
+        modelStatus = 'Selected ' + geminiModel();
+        if (modelInput) modelInput.value = geminiModel();
+        modelStatusEl.textContent = modelStatus;
+        modelStatusEl.hidden = false;
+        showNotice('Gemini model set to ' + geminiModel() + '.');
+        syncModelUI();
+      };
+    });
+  }
+  syncModelUI();
+
   const val=id=>document.querySelector('#'+id).value;
   document.querySelectorAll('[data-look]').forEach(btn => {
-    btn.onclick = () => { applyLook(btn.dataset.look); render(); };
+    btn.onclick = () => {
+      applyLook(btn.dataset.look);
+      document.querySelectorAll('[data-look]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+    };
   });
   document.querySelectorAll('[data-mchip]').forEach(btn => {
     btn.onclick = () => {
       saveModel(btn.dataset.mchip);
       modelStatus = 'Selected ' + geminiModel();
+      if (modelInput) modelInput.value = geminiModel();
+      modelStatusEl.textContent = modelStatus;
+      modelStatusEl.hidden = false;
       showNotice('Gemini model set to ' + geminiModel() + '.');
-      render();
+      syncModelUI();
     };
   });
   document.querySelector('#saveProfile').onclick=()=>{
@@ -824,14 +855,20 @@ function renderSetup() {
   document.querySelector('#clear')?.addEventListener('click',()=>{state.history=[];state.library=[];draft=null;state.plan=makeWeek();state.override=null;save();render();showNotice('Imported data cleared.');});
 
   const input=document.querySelector('#key');
-  document.querySelector('#toggleKey').onclick=()=>{ showKeyPlain=!showKeyPlain; render(); };
+  const toggleBtn=document.querySelector('#toggleKey');
+  toggleBtn.onclick=()=>{
+    showKeyPlain=!showKeyPlain;
+    input.type=showKeyPlain?'text':'password';
+    toggleBtn.textContent=showKeyPlain?'Hide':'Show';
+  };
   const commitKey = (andFetch) => {
     const next = input.value.trim();
     saveKey(next);
     if (!next) { showNotice('Gemini API key cleared.'); render(); return; }
+    document.querySelector('#keyPill').textContent = 'Key saved ✓';
+    document.querySelector('#keyPill').classList.add('ok');
     showNotice('Gemini API key saved.');
     if (andFetch) fetchModels();
-    else render();
   };
   document.querySelector('#saveKeyBtn').onclick=()=>commitKey(true);
   input.onkeydown=e=>{ if (e.key === 'Enter') { e.preventDefault(); commitKey(true); } };
@@ -844,26 +881,13 @@ function renderSetup() {
     if (input.value.trim() && input.value.trim() !== key) saveKey(input.value);
     fetchModels();
   };
-  const select = document.querySelector('#modelSelect');
-  if (select) {
-    select.onchange = () => {
-      saveModel(select.value);
-      modelStatus = 'Selected ' + geminiModel();
-      showNotice('Gemini model set to ' + geminiModel() + '.');
-      render();
-    };
-  }
   const search = document.querySelector('#modelSearch');
   if (search) {
     search.oninput = () => {
       modelQuery = search.value;
-      const pos = search.selectionStart;
-      render();
-      const s2 = document.querySelector('#modelSearch');
-      if (s2) { s2.focus(); try { s2.setSelectionRange(pos, pos); } catch {} }
+      syncModelUI();
     };
   }
-  const modelInput=document.querySelector('#model');
   if (modelInput) {
     modelInput.onchange=()=>{
       const value=cleanModelId(modelInput.value);
@@ -871,25 +895,42 @@ function renderSetup() {
       saveModel(value || DEFAULT_MODEL);
       modelInput.value=geminiModel();
       modelStatus = 'Selected ' + geminiModel();
+      modelStatusEl.textContent = modelStatus;
+      modelStatusEl.hidden = false;
       showNotice('Gemini model set to '+geminiModel()+'.');
-      render();
+      syncModelUI();
     };
   }
   document.querySelector('#sendHistory').onchange=event=>{state.includeHistory=event.target.checked;save();};
 }
 function renderLibrary() {
   const exercises=catalog(state.library);
+  let muscleFilter = 'All';
   screen.innerHTML='<section class="hero"><h1>Exercises</h1><p>'+exercises.length+' exercises · Muscle diagrams and form videos</p></section>'+
-    '<section class="card"><label>Search exercises<input id="exerciseSearch" type="search" placeholder="e.g. dumbbell row"></label>'+
+    '<section class="card"><div class="quick-chips" id="libMuscles">'+MUSCLE_FILTERS.map(m=>'<button type="button" class="chip-btn" data-lm="'+esc(m)+'" aria-pressed="'+(m==='All')+'">'+esc(m)+'</button>').join('')+'</div>'+
+    '<label>Search exercises<input id="exerciseSearch" type="search" placeholder="e.g. dumbbell row"></label>'+
     '<p id="libraryStatus" class="filter-status" role="status"></p><div id="libraryRows"></div></section>';
   const search=document.querySelector('#exerciseSearch');
   function refresh() {
     const query=norm(search.value);
-    const matches=exercises.filter(item=>norm(item.exercise).includes(query));
-    document.querySelector('#libraryStatus').textContent=query?quantity(matches.length,'exercise')+' found':'Browse by muscle group';
-    document.querySelector('#libraryRows').innerHTML=groupedExercises(matches,exerciseCard,query?groupOrder:[])||
+    const matches=exercises.filter(item=>{
+      if (muscleFilter !== 'All') {
+        const g = item.focus || classify(item.exercise)[0];
+        if (muscleFilter === 'Chest' ? !g.startsWith('Chest') : g !== muscleFilter) return false;
+      }
+      return !query || norm(item.exercise).includes(query);
+    });
+    document.querySelector('#libraryStatus').textContent=query||muscleFilter!=='All'?quantity(matches.length,'exercise')+' found':'Browse by muscle group';
+    document.querySelector('#libraryRows').innerHTML=groupedExercises(matches,exerciseCard,query||muscleFilter!=='All'?groupOrder:[])||
       '<p class="empty-state">No exercises match. Try a shorter name.</p>';
   }
+  document.querySelectorAll('[data-lm]').forEach(btn=>{
+    btn.onclick=()=>{
+      muscleFilter=btn.dataset.lm;
+      document.querySelectorAll('[data-lm]').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
+      refresh();
+    };
+  });
   search.oninput=refresh;
   refresh();
 }

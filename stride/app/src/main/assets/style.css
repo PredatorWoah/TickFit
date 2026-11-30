@@ -192,5 +192,12 @@ legend{color:var(--dim);font-size:13px;padding:0 5px}
 .ai-finder{display:flex;gap:8px;align-items:center}
 .ai-finder input{flex:1;min-width:0}
 .ai-finder button{flex:none}
+.model-list{display:flex;flex-direction:column;gap:6px;max-height:240px;overflow-y:auto;margin-top:8px;padding:2px}
+.model-item{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;text-align:left;min-height:48px;background:var(--surface-2);border:1px solid var(--line);border-radius:12px}
+.model-item span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.model-item b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.model-item small{font-size:11px;color:var(--dim);font-family:Plex,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.model-item em{font-style:normal;font-size:12px;font-weight:800;color:var(--accent);flex:none}
+.model-item[aria-selected="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--surface-2))}
 @media (max-width:520px){.coach-grid{grid-template-columns:1fr;gap:2px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

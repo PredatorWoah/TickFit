@@ -41,6 +41,7 @@ public final class MainActivity extends Activity {
         view.getSettings().setDomStorageEnabled(true);
         view.getSettings().setAllowFileAccess(false);
         view.getSettings().setAllowContentAccess(false);
+        view.setWebChromeClient(new android.webkit.WebChromeClient());
         view.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView page, android.webkit.WebResourceRequest request) {
                 return true;
