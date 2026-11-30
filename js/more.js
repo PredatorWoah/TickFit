@@ -4,12 +4,14 @@
 
 import { h, clear, toast } from './dom.js';
 import { icon } from './icons.js';
+import { openSheet } from './sheet.js';
 import { getState, getActivePlan, setSetting, importBackup, looksLikeBackup, isStoragePersisted, dataSizeKb, snapshot, restoreSnapshot } from './store.js';
 import { restorePhotos } from './photos.js';
 import { runAutoBackup, AUTO_FOLDER } from './autobackup.js';
 import { prepareRestAlert } from './restalert.js';
 import { applyTheme, resolveStyle, naturalTheme } from './theme.js';
 import { aiCard } from './aisettings.js';
+import { aiEnabled } from './llm.js';
 import { validatePlan } from './parser.js';
 import { todayStr } from './dates.js';
 import { openBackupSheet } from './backupui.js';
@@ -184,48 +186,22 @@ export function renderMore(root, actions) {
     );
   }
 
-  const backupButtons = [
-    h('button', { class: 'btn primary wide', type: 'button', onclick: () => openBackupSheet(again) }, icon('upload', 20), 'Back up now'),
-    h('button', { class: 'btn wide', type: 'button', onclick: () => fileInput.click() }, 'Restore from a backup file'),
-    fileInput,
-  ];
-
-  const dataCard = h(
-    'section',
-    { class: 'card' },
-    h('h2', {}, 'Your data'),
-    h('p', { class: 'hint' }, 'Everything lives on this phone only. Nothing is sent anywhere, which also means nobody else can recover it for you. A backup file is your safety net.'),
-    row('Last backup', describeBackupAge(settings.lastBackup, todayStr()), settings.lastBackup ? '' : 'warn-text'),
-    row('Saved on this phone', `${dataSizeKb()} KB`),
-    row('Protected from auto clean up', inApp || persisted === true ? 'Yes' : persisted === false ? 'Not guaranteed' : 'Unknown', inApp || persisted === true ? 'good-text' : ''),
-    row('Installed as an app', installed ? 'Yes' : 'No', installed ? 'good-text' : ''),
-    inApp && autoBackupBlock(),
-    !installed && isIos() && h('div', { class: 'msg warn' }, h('b', {}, 'Install it on your iPhone. '), 'Safari can erase a website\'s data after about a week of not opening it. Tap Share, then "Add to Home Screen", and open TickFit from there. That removes the risk.'),
-    !installed && !isIos() && h('p', { class: 'hint' }, 'Tip: install TickFit from your browser menu ("Install app" or "Add to Home screen"). Installed apps are far less likely to have their data cleared.'),
-    ...backupButtons,
-    h(
-      'details',
-      { class: 'fold' },
-      h('summary', {}, 'Moving to a new phone'),
-      h(
-        'ol',
-        { class: 'steps' },
-        h('li', {}, 'On the OLD phone: tap "Back up now" and send the file to yourself, for example through Drive, email or WhatsApp.'),
-        h('li', {}, 'On the NEW phone: open the same TickFit link and install it.'),
-        h('li', {}, 'Open this More screen, tap "Restore from a backup file" and pick the file.'),
-        h('li', {}, 'Check your plans and history, then you are done. AI keys (if you set any) are never in the file, so add them again.')
-      )
-    ),
-    exportBlock()
-  );
-
   // ----- appearance: the look (Arena, Deck or Bento) and the theme -----
   const style = resolveStyle(settings.style);
   const currentTheme = settings.theme || naturalTheme(style);
+  const lookPreview = (id) => {
+    if (id === 'arena') {
+      return h('span', { class: 'style-prev prev-arena', 'aria-hidden': 'true' }, h('span', { class: 'sp-score' }, h('i', {}), h('i', {})), h('span', { class: 'sp-bars' }, h('i', {}), h('i', {}), h('i', {})));
+    }
+    if (id === 'deck') {
+      return h('span', { class: 'style-prev prev-deck', 'aria-hidden': 'true' }, h('span', { class: 'sp-back' }), h('span', { class: 'sp-front' }, h('i', {}), h('i', {})));
+    }
+    return h('span', { class: 'style-prev prev-bento', 'aria-hidden': 'true' }, h('span', { class: 'sp-t1' }), h('span', { class: 'sp-t2' }), h('span', { class: 'sp-t3' }));
+  };
   const styleButtons = [
-    ['arena', 'Arena', 'A scoreboard: your day is a match'],
-    ['deck', 'Deck', 'One big card at a time, swipe it off'],
-    ['bento', 'Bento', 'Soft tiles in a tidy grid'],
+    ['arena', 'Arena', 'Scoreboard match'],
+    ['deck', 'Deck', 'Swipe one card'],
+    ['bento', 'Bento', 'Soft pastel tiles'],
   ].map(([id, name, about]) =>
     h(
       'button',
@@ -242,7 +218,7 @@ export function renderMore(root, actions) {
           again();
         },
       },
-      h('span', { class: 'style-swatch', 'aria-hidden': 'true' }, h('i', {}), h('i', {}), h('i', {})),
+      lookPreview(id),
       h('b', {}, name),
       h('small', {}, about)
     )
@@ -264,20 +240,16 @@ export function renderMore(root, actions) {
   );
 
   // ----- get the app (only shown in a browser tab, not once it is installed) -----
-  function getAppCard() {
-    if (isInstalledApp()) return null;
+  function getAppContent() {
     const install = canPromptInstall()
       ? h('button', { class: 'btn primary wide', type: 'button', onclick: async () => ((await promptInstall()) ? toast('Installing TickFit…') : again()) }, icon('upload', 20), 'Install TickFit on this device')
       : null;
-    return h(
-      'section',
-      { class: 'card' },
-      h('h2', {}, 'Get the app'),
+    return [
       h('p', { class: 'hint' }, 'TickFit works as an app too: its own icon, full screen, and it works offline. Your data is the same as on the website.'),
       install,
       h('a', { class: 'btn wide', href: 'https://github.com/PredatorWoah/TickFit/releases/latest', target: '_blank', rel: 'noopener' }, 'Android app (APK download)'),
-      h('p', { class: 'hint' }, 'iPhone: tap Share, then Add to Home Screen. Android APK: open the downloaded file and allow "install unknown apps" for your browser when asked.')
-    );
+      h('p', { class: 'hint' }, 'iPhone: tap Share, then Add to Home Screen. Android APK: open the downloaded file and allow "install unknown apps" for your browser when asked.'),
+    ].filter(Boolean);
   }
 
   // ----- app version (the deploy stamp on the running code) -----
@@ -303,117 +275,194 @@ export function renderMore(root, actions) {
     plan && h('button', { class: 'btn wide', type: 'button', onclick: () => actions.show('stride') }, icon('upload', 18), 'Exercises from Stride')
   );
 
-  // cards that don't apply here (Android only ones on the web) are null: drop them, or append() prints "null"
+  // ----- helper: open a settings sheet that stays reactive and refreshes More on close -----
+  const openSettingSheet = (title, buildNodes) => {
+    openSheet({
+      title,
+      onClose: again,
+      build(body, close) {
+        const redraw = () => {
+          clear(body);
+          const nodes = buildNodes(redraw, close);
+          body.append(...(Array.isArray(nodes) ? nodes : [nodes]).filter(Boolean));
+        };
+        redraw();
+      },
+    });
+  };
+
+  // A compact navigable row inside a grouped settings card
+  const settingRow = (ico, title, badge, onclick, tone = '') =>
+    h(
+      'button',
+      { class: 'set-row-btn', type: 'button', onclick },
+      h('span', { class: 'set-row-icon', 'aria-hidden': 'true' }, icon(ico, 20)),
+      h('span', { class: 'set-row-title' }, title),
+      badge && h('span', { class: 'set-row-badge' + (tone ? ' ' + tone : '') }, badge),
+      icon('chevron-right', 18)
+    );
+
+  const burnPct = Math.round(burnFactor(settings) * 100);
+  const burnBadge = burnPct === 100 ? 'As is' : `${burnPct > 100 ? '+' : '−'}${Math.abs(burnPct - 100)}%`;
+  const r = reminderSettings(settings);
+  const remCount = [r.workout.on, r.meals.on, r.water.on].filter(Boolean).length;
+  const aiOn = aiEnabled(settings);
+  const updFound = isNative() ? pendingUpdate() : null;
+
+  const openDataSheet = () =>
+    openSettingSheet('Your data & backup', () => {
+      const s = getState().settings;
+      return [
+        h('p', { class: 'hint tight' }, 'Everything lives on this phone only. Nothing is sent anywhere, which also means nobody else can recover it for you. A backup file is your safety net.'),
+        row('Last backup', describeBackupAge(s.lastBackup, todayStr()), s.lastBackup ? '' : 'warn-text'),
+        row('Saved on this phone', `${dataSizeKb()} KB`),
+        row('Protected from auto clean up', inApp || persisted === true ? 'Yes' : persisted === false ? 'Not guaranteed' : 'Unknown', inApp || persisted === true ? 'good-text' : ''),
+        row('Installed as an app', installed ? 'Yes' : 'No', installed ? 'good-text' : ''),
+        inApp && autoBackupBlock(),
+        !installed && isIos() && h('div', { class: 'msg warn' }, h('b', {}, 'Install it on your iPhone. '), 'Safari can erase a website\'s data after about a week of not opening it. Tap Share, then "Add to Home Screen", and open TickFit from there. That removes the risk.'),
+        !installed && !isIos() && h('p', { class: 'hint' }, 'Tip: install TickFit from your browser menu ("Install app" or "Add to Home screen"). Installed apps are far less likely to have their data cleared.'),
+        h('button', { class: 'btn primary wide', type: 'button', onclick: () => openBackupSheet(again) }, icon('upload', 20), 'Back up now'),
+        h('button', { class: 'btn wide', type: 'button', onclick: () => fileInput.click() }, 'Restore from a backup file'),
+        h(
+          'details',
+          { class: 'fold' },
+          h('summary', {}, 'Moving to a new phone'),
+          h(
+            'ol',
+            { class: 'steps' },
+            h('li', {}, 'On the OLD phone: tap "Back up now" and send the file to yourself, for example through Drive, email or WhatsApp.'),
+            h('li', {}, 'On the NEW phone: open the same TickFit link and install it.'),
+            h('li', {}, 'Open this More screen, tap "Restore from a backup file" and pick the file.'),
+            h('li', {}, 'Check your plans and history, then you are done. AI keys (if you set any) are never in the file, so add them again.')
+          )
+        ),
+        exportBlock(),
+      ];
+    });
+
+  const openRestSheet = () =>
+    openSettingSheet('Rest timer', (redraw) => {
+      const s = getState().settings;
+      return [
+        h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: s.autoRest !== false, onchange: (e) => { setSetting('autoRest', e.target.checked); redraw(); } }), 'Start it automatically after each set'),
+        isNative() && h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: s.restAlert !== false, onchange: (e) => { setSetting('restAlert', e.target.checked); if (e.target.checked) prepareRestAlert(); redraw(); } }), 'Alert me when rest ends, even with the screen off'),
+        h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: s.sound !== false, onchange: (e) => { setSetting('sound', e.target.checked); redraw(); } }), 'Beep and vibrate when rest ends'),
+        h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: s.askBackupAfterWorkout !== false, onchange: (e) => { setSetting('askBackupAfterWorkout', e.target.checked); redraw(); } }), 'Ask me to back up after finishing a workout'),
+      ];
+    });
+
+  const openBurnSheet = () =>
+    openSettingSheet('Calories burnt: fine tune', (redraw) => {
+      const s = getState().settings;
+      const pct = Math.round(burnFactor(s) * 100);
+      const ex = Math.round(300 * burnFactor(s));
+      return [
+        h('p', { class: 'hint tight' }, 'TickFit guesses how many calories your workouts burn. If your watch or the gym machine usually shows a different number, move all of TickFit\'s guesses up or down to match it.'),
+        h(
+          'div',
+          { class: 'seg', role: 'group', 'aria-label': 'Make calorie burn estimates lower or higher' },
+          [
+            [80, '−20%'],
+            [90, '−10%'],
+            [100, 'As is'],
+            [110, '+10%'],
+            [120, '+20%'],
+          ].map(([v, label]) =>
+            h('button', { type: 'button', 'aria-pressed': String(pct === v), onclick: () => { setSetting('burnCalibration', v); redraw(); } }, label)
+          )
+        ),
+        h('p', { class: 'hint tight' }, pct === 100 ? 'Now: guesses shown as they are. Example: a 300 kcal workout shows 300 kcal.' : `Now: guesses ${pct > 100 ? 'raised' : 'lowered'} by ${Math.abs(pct - 100)}%. Example: a 300 kcal workout shows ${ex} kcal.`),
+        h('p', { class: 'hint tight' }, 'Only affects estimates. Calories you type in yourself never change. To fix one day, use the Progress tab.'),
+      ];
+    });
+
+  const openFoodLookupSheet = () =>
+    openSettingSheet('Food lookup (optional)', (redraw) => {
+      const s = getState().settings;
+      return [
+        h('p', { class: 'hint tight' }, 'In the meal editor, "Estimate from foods" works offline for common foods. Turn this on to also look up unfamiliar foods online, mostly packaged products, using the free Open Food Facts database.'),
+        h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: !!s.foodLookup, onchange: (e) => { setSetting('foodLookup', e.target.checked); redraw(); } }), 'Look up foods online when I tap Estimate'),
+        h('p', { class: 'hint' }, 'What is sent: only the food name, such as "paneer tikka", to openfoodfacts.org. No amounts, plans, progress or personal details. Their servers can see your IP address, like any website. Off by default.'),
+      ];
+    });
+
+  const openAiSheet = () =>
+    openSettingSheet('AI helpers', (redraw) => {
+      const card = aiCard(() => { redraw(); again(); });
+      card.classList.add('in-sheet');
+      return card;
+    });
+
+  const openRemindersSheet = () =>
+    openSettingSheet('Reminders', () => {
+      const card = remindersCard();
+      if (card) card.classList.add('in-sheet');
+      return card;
+    });
+
+  const openStepsSheet = () =>
+    openSettingSheet('Steps', () => {
+      const card = stepsCard();
+      if (card) card.classList.add('in-sheet');
+      return card;
+    });
+
+  const openVersionSheet = () =>
+    openSettingSheet('App version', () => {
+      if (isNative()) {
+        const card = appUpdateCard(getState().settings);
+        card.classList.add('in-sheet');
+        return card;
+      }
+      return [
+        h('p', { class: 'hint tight' }, 'TickFit updates itself when you are online. If a new feature does not show up after reloading, tap this. It reloads the newest files. Your plans and progress are not touched.'),
+        versionRow,
+        h('button', { class: 'btn wide', type: 'button', onclick: () => forceUpdate() }, 'Update TickFit now'),
+      ];
+    });
+
+  const openPrivacySheet = () =>
+    openSettingSheet('Privacy', () => [
+      h('p', { class: 'hint tight' }, 'TickFit has no accounts, no servers and no tracking. Everything you enter stays in this browser on this device. Nothing is sent anywhere, except by the optional food lookup and AI helpers, and only when you use them.'),
+    ]);
+
+  const groupCard = (heading, rows) => {
+    const valid = rows.filter(Boolean);
+    if (!valid.length) return null;
+    return h('section', { class: 'card set-group' }, h('h2', {}, heading), h('div', { class: 'set-list' }, ...valid));
+  };
+
   root.append(
     ...[
-    h('h1', { class: 'page-title' }, 'More'),
-    h(
-      'section',
-      { class: 'card' },
-      h('h2', {}, 'Look'),
-      h('div', { class: 'style-pick', role: 'group', 'aria-label': 'Look' }, styleButtons),
-      h('h2', { class: 'sub-h' }, 'Theme'),
-      h('div', { class: 'seg', role: 'group', 'aria-label': 'Theme' }, themeButtons)
-    ),
-    planCard,
-    dataCard,
-    h(
-      'section',
-      { class: 'card' },
-      h('h2', {}, 'Calories burnt: fine tune'),
-      h('p', { class: 'hint' }, 'TickFit guesses how many calories your workouts burn. If your watch or the gym machine usually shows a different number, move all of TickFit\'s guesses up or down to match it.'),
+      h('h1', { class: 'page-title' }, 'More'),
       h(
-        'div',
-        { class: 'seg', role: 'group', 'aria-label': 'Make calorie burn estimates lower or higher' },
-        [
-          [80, '−20%'],
-          [90, '−10%'],
-          [100, 'As is'],
-          [110, '+10%'],
-          [120, '+20%'],
-        ].map(([pct, label]) =>
-          h('button', { type: 'button', 'aria-pressed': String(Math.round(burnFactor(settings) * 100) === pct), onclick: () => { setSetting('burnCalibration', pct); again(); } }, label)
-        )
+        'section',
+        { class: 'card' },
+        h('h2', {}, 'Look'),
+        h('div', { class: 'style-pick', role: 'group', 'aria-label': 'Look' }, styleButtons),
+        h('h2', { class: 'sub-h' }, 'Theme'),
+        h('div', { class: 'seg', role: 'group', 'aria-label': 'Theme' }, themeButtons)
       ),
-      h(
-        'p',
-        { class: 'hint tight' },
-        (() => {
-          const pct = Math.round(burnFactor(settings) * 100);
-          const ex = Math.round(300 * burnFactor(settings));
-          return pct === 100 ? 'Now: guesses shown as they are. Example: a 300 kcal workout shows 300 kcal.' : `Now: guesses ${pct > 100 ? 'raised' : 'lowered'} by ${Math.abs(pct - 100)}%. Example: a 300 kcal workout shows ${ex} kcal.`;
-        })()
-      ),
-      h('p', { class: 'hint tight' }, 'Only affects estimates. Calories you type in yourself never change. To fix one day, use the Progress tab.')
-    ),
-    h(
-      'section',
-      { class: 'card' },
-      h('h2', {}, 'After a workout'),
-      h(
-        'label',
-        { class: 'check-line' },
-        h('input', { type: 'checkbox', checked: settings.askBackupAfterWorkout !== false, onchange: (e) => setSetting('askBackupAfterWorkout', e.target.checked) }),
-        'Ask me to back up my progress'
-      )
-    ),
-    h(
-      'section',
-      { class: 'card' },
-      h('h2', {}, 'Rest timer'),
-      h(
-        'label',
-        { class: 'check-line' },
-        h('input', { type: 'checkbox', checked: settings.autoRest !== false, onchange: (e) => setSetting('autoRest', e.target.checked) }),
-        'Start it automatically after each set'
-      ),
-      isNative() &&
-        h(
-          'label',
-          { class: 'check-line' },
-          h('input', { type: 'checkbox', checked: settings.restAlert !== false, onchange: (e) => { setSetting('restAlert', e.target.checked); if (e.target.checked) prepareRestAlert(); } }),
-          'Alert me when rest ends, even with the screen off'
-        ),
-      h(
-        'label',
-        { class: 'check-line' },
-        h('input', { type: 'checkbox', checked: settings.sound !== false, onchange: (e) => setSetting('sound', e.target.checked) }),
-        'Beep and vibrate when rest ends'
-      )
-    ),
-    remindersCard(),
-    stepsCard(),
-    getAppCard() || '',
-    isNative()
-      ? appUpdateCard(settings)
-      : h(
-          'section',
-          { class: 'card' },
-          h('h2', {}, 'App version'),
-          h('p', { class: 'hint' }, 'TickFit updates itself when you are online. If a new feature does not show up after reloading, tap this. It reloads the newest files. Your plans and progress are not touched.'),
-          versionRow,
-          h('button', { class: 'btn wide', type: 'button', onclick: () => forceUpdate() }, 'Update TickFit now')
-        ),
-    h(
-      'section',
-      { class: 'card' },
-      h('h2', {}, 'Food lookup (optional)'),
-      h('p', { class: 'hint' }, 'In the meal editor, "Estimate from foods" works offline for common foods. Turn this on to also look up unfamiliar foods online, mostly packaged products, using the free Open Food Facts database.'),
-      h(
-        'label',
-        { class: 'check-line' },
-        h('input', { type: 'checkbox', checked: !!settings.foodLookup, onchange: (e) => setSetting('foodLookup', e.target.checked) }),
-        'Look up foods online when I tap Estimate'
-      ),
-      h('p', { class: 'hint' }, 'What is sent: only the food name, such as "paneer tikka", to openfoodfacts.org. No amounts, plans, progress or personal details. Their servers can see your IP address, like any website. Off by default.')
-    ),
-    aiCard(again),
-    h(
-      'section',
-      { class: 'card' },
-      h('h2', {}, 'Privacy'),
-      h('p', { class: 'hint' }, 'TickFit has no accounts, no servers and no tracking. Everything you enter stays in this browser on this device. Nothing is sent anywhere, except by the optional food lookup and AI helpers above, and only when you use them.')
-    )
+      planCard,
+      fileInput,
+      groupCard('Data & backup', [
+        settingRow('upload', 'Your data & backup', describeBackupAge(settings.lastBackup, todayStr()), openDataSheet, settings.lastBackup ? '' : 'warn-text'),
+      ]),
+      groupCard('Training & food', [
+        settingRow('timer', 'Rest timer & workout', settings.autoRest !== false ? 'Auto' : 'Manual', openRestSheet),
+        settingRow('flame', 'Calories burnt', burnBadge, openBurnSheet),
+        settingRow('meal', 'Food lookup', settings.foodLookup ? 'On' : 'Off', openFoodLookupSheet),
+      ]),
+      groupCard('Smart & device', [
+        settingRow('sparkle', 'AI helpers', aiOn ? 'On' : 'Off', openAiSheet, aiOn ? 'good-text' : ''),
+        isNative() && settingRow('bell', 'Reminders', remCount ? `${remCount} on` : 'Off', openRemindersSheet, remCount ? 'good-text' : ''),
+        isNative() && settingRow('steps', 'Steps (Health Connect)', stepsOn() ? (stepsFor(todayStr()) !== null ? stepsText(stepsFor(todayStr())) : 'On') : 'Off', openStepsSheet, stepsOn() ? 'good-text' : ''),
+      ]),
+      groupCard('App & privacy', [
+        !installed && settingRow('upload', 'Get the app', 'Install', () => openSettingSheet('Get the app', getAppContent)),
+        settingRow('refresh', 'App version', updFound ? `Update ${updFound.version}` : isNative() ? appVersion() : runningVersion(), openVersionSheet, updFound ? 'good-text' : ''),
+        settingRow('shield', 'Privacy', 'On-device', openPrivacySheet),
+      ]),
     ].filter(Boolean)
   );
 }

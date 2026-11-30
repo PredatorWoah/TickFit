@@ -52,3 +52,27 @@ export function celebrate(x = innerWidth / 2, y = innerHeight * 0.32) {
   document.body.append(box);
   setTimeout(() => box.remove(), 1400);
 }
+
+/** A subtle radial shockwave ring from an element (used when a set hits a new personal record). */
+export function prPulse(el) {
+  if (reduced() || typeof document === 'undefined' || !el || !el.getBoundingClientRect) return;
+  const r = el.getBoundingClientRect();
+  const ring = document.createElement('div');
+  ring.className = 'pr-ring';
+  ring.setAttribute('aria-hidden', 'true');
+  ring.style.left = `${r.left + r.width / 2}px`;
+  ring.style.top = `${r.top + r.height / 2}px`;
+  document.body.append(ring);
+  setTimeout(() => ring.remove(), 700);
+}
+
+/** Briefly bump a scoreboard number when its value changes. */
+export function tickBump(el, nextText) {
+  nextText = String(nextText);
+  const changed = el.textContent !== '' && el.textContent !== nextText;
+  el.textContent = nextText;
+  if (!changed || reduced()) return;
+  el.classList.remove('num-bump');
+  void el.offsetWidth;
+  el.classList.add('num-bump');
+}

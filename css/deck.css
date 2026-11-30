@@ -204,7 +204,12 @@ p.dk-big { margin: 10px 0; font-size: 52px; white-space: normal; overflow-wrap: 
 :root[data-style='deck'] #nav { background: #101114; border-color: #101114; border-radius: 999px; padding: 6px; gap: 4px; }
 :root[data-style='deck'] .tab { height: 52px; border-radius: 999px; color: #c9ced8; font-weight: 800; }
 :root[data-style='deck'] .tab::before { display: none; }
-:root[data-style='deck'] .tab.active { background: #ffffff; color: #101114; }
+:root[data-style='deck'] .tab.active { background: transparent; color: #101114; }
+:root[data-style='deck'] .nav-pill { top: 6px; height: 52px; border-radius: 999px; background: #ffffff; }
+@media (min-width: 900px) {
+  :root[data-style='deck'] #nav { border-radius: 30px; }
+  :root[data-style='deck'] .nav-pill { top: 0; border-radius: 20px; }
+}
 
 /* photos: the date on a black tag */
 :root[data-style='deck'] .ph-mark { left: 10px; right: auto; bottom: 10px; align-items: flex-start; padding: 6px 12px; border-radius: 999px; background: #101114; color: #fff; text-shadow: none; }

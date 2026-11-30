@@ -437,19 +437,41 @@ function swipeable(card, { right, left }, onFly) {
   let id = null;
   let sx = 0;
   let sy = 0;
+  let lastX = 0;
+  let lastT = 0;
   let dx = 0;
+  let vx = 0;
   let dragging = false;
   let swallow = false;
+  const stack = card.parentElement;
+  const setBack = (p) => {
+    if (!stack) return;
+    const b1 = stack.querySelector('.dk-back.b1');
+    const b2 = stack.querySelector('.dk-back.b2');
+    if (b1) {
+      b1.style.transition = p === null ? '' : 'none';
+      b1.style.transform = p === null ? '' : `translateY(${-11 * (1 - p)}px) scale(${0.94 + 0.06 * p})`;
+      b1.style.filter = p === null ? '' : `brightness(${0.82 + 0.18 * p})`;
+    }
+    if (b2) {
+      b2.style.transition = p === null ? '' : 'none';
+      b2.style.transform = p === null ? '' : `translateY(${-21 + 10 * p}px) scale(${0.88 + 0.06 * p})`;
+      b2.style.filter = p === null ? '' : `brightness(${0.66 + 0.16 * p})`;
+    }
+  };
   const reset = () => {
     card.classList.remove('dragging', 'go-right', 'go-left');
     card.style.transform = '';
+    setBack(null);
   };
   card.addEventListener('pointerdown', (e) => {
     if (e.button > 0) return;
     id = e.pointerId;
-    sx = e.clientX;
+    sx = lastX = e.clientX;
     sy = e.clientY;
+    lastT = performance.now();
     dx = 0;
+    vx = 0;
     dragging = false;
   });
   card.addEventListener('pointermove', (e) => {
@@ -463,9 +485,16 @@ function swipeable(card, { right, left }, onFly) {
       card.setPointerCapture(id);
       card.classList.add('dragging');
     }
+    const now = performance.now();
+    const dt = Math.max(1, now - lastT);
+    vx = (e.clientX - lastX) / dt;
+    lastX = e.clientX;
+    lastT = now;
     dx = mx;
-    if ((dx < 0 && !left) || (dx > 0 && !right)) dx /= 4; // that way does nothing: resist
+    const allowed = (dx > 0 && !!right) || (dx < 0 && !!left);
+    if (!allowed) dx /= 4; // that way does nothing: resist
     card.style.transform = `translateX(${dx}px) rotate(${dx / 24}deg)`;
+    if (allowed) setBack(Math.min(1, Math.abs(dx) / 140));
     const was = card.classList.contains('go-right') || card.classList.contains('go-left');
     card.classList.toggle('go-right', dx > LIMIT * 0.6 && !!right);
     card.classList.toggle('go-left', dx < -LIMIT * 0.6 && !!left);
@@ -478,8 +507,11 @@ function swipeable(card, { right, left }, onFly) {
     if (!dragging) return;
     swallow = true;
     setTimeout(() => (swallow = false), 350);
-    const act = dx > LIMIT ? right : dx < -LIMIT ? left : null;
+    const flickRight = dx > 45 && vx > 0.45 && right;
+    const flickLeft = dx < -45 && vx < -0.45 && left;
+    const act = dx > LIMIT || flickRight ? right : dx < -LIMIT || flickLeft ? left : null;
     if (!act) return reset();
+    setBack(1);
     onFly && onFly();
     flyOff(card, dx > 0 ? 'right' : 'left', act);
   };
@@ -526,7 +558,14 @@ function bentoHome(root, ctx, actions) {
   });
 
   // streak
-  grid.append(h('section', { class: 'bn-tile t-streak' }, icon('flame', 26), streak > 0 ? [h('b', { class: 'bn-num' }, String(streak)), h('span', {}, 'day streak')] : [h('b', { class: 'bn-tile-head' }, 'Start a streak'), h('span', {}, 'Tick half of today to begin')]));
+  grid.append(
+    h(
+      'section',
+      { class: 'bn-tile t-streak' },
+      h('div', { class: 'bn-streak-top' }, icon('flame', 26), streak === 0 && h('span', { class: 'bn-streak-tag' }, 'Streak')),
+      h('div', { class: 'bn-streak-body' }, h('b', { class: 'bn-num' }, String(streak)), h('span', {}, streak > 0 ? 'day streak' : 'Start today — tick half of your day'))
+    )
+  );
 
   // workout
   const wk = h('section', { class: 'bn-tile t-workout wide' });

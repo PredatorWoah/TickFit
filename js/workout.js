@@ -28,6 +28,8 @@ import { lookOf } from './theme.js';
 import { deckTitleSize } from './home.js';
 import { plannedDay } from './schedule.js';
 import { versionInfo, versionId, sharedLabels, setVersion, setVersionForDay } from './versions.js';
+import { aiEnabled } from './llm.js';
+import { prPulse, tickBump } from './fx.js';
 
 let clockTimer = null; // the 1 second tick for the running clock
 let reopen = null; // an exercise to open again after the screen redraws (after switching its version)
@@ -49,9 +51,9 @@ export function renderWorkout(root, plan, date, goto, openStride = null) {
   const { day } = ctx;
   // "From Stride": put a day exported from Stride onto this date (strideui.js)
   const strideButton = () => openStride && h('button', { class: 'pick-btn', type: 'button', onclick: () => openStride(date) }, icon('upload', 16), 'From Stride');
-  // "AI coach": drafts the day's exercises from your logged progress (coachui.js, loaded when tapped)
+  // "AI coach": drafts the day's exercises from your logged progress (only shown when AI helpers are switched on)
   const coachButton = () =>
-    h('button', { class: 'pick-btn coach-btn', type: 'button', 'aria-haspopup': 'dialog', onclick: async () => (await import('./coachui.js')).openCoach({ plan, date, onDone: () => goto(date) }) }, icon('sparkle', 16), 'AI coach');
+    aiEnabled() && h('button', { class: 'pick-btn coach-btn', type: 'button', 'aria-haspopup': 'dialog', onclick: async () => (await import('./coachui.js')).openCoach({ plan, date, onDone: () => goto(date) }) }, icon('sparkle', 16), 'AI coach');
 
   root.append(dateBar(ctx));
 
@@ -302,8 +304,10 @@ export function renderWorkout(root, plan, date, goto, openStride = null) {
     const sub = h('span', { class: 'ex-sub' });
     const chev = h('span', { class: 'ex-chev' }, icon('chevron-down', 20));
     const head = h('button', { class: 'ex-head', type: 'button', 'aria-expanded': 'false', onclick: () => setOpenExercise(openId === w.id ? null : w.id, false) }, badge, h('span', { class: 'ex-text' }, h('span', { class: 'ex-title' }, w.exercise), sub), chev);
-    const body = h('div', { class: 'ex-body', hidden: true });
-    const li = h('li', { class: 'ex' + (group ? ` in-superset${number - 1 === group.first ? ' ss-first' : ''}${number - 1 === group.last ? ' ss-last' : ''}` : '') }, group && number - 1 === group.first && h('span', { class: 'ss-tag' }, `Superset ${group.letter} · ${group.size} back to back`), head, body);
+    const body = h('div', { class: 'ex-body' });
+    const bodyWrap = h('div', { class: 'ex-body-wrap', 'aria-hidden': 'true' }, body);
+    bodyWrap.inert = true;
+    const li = h('li', { class: 'ex' + (group ? ` in-superset${number - 1 === group.first ? ' ss-first' : ''}${number - 1 === group.last ? ' ss-last' : ''}` : '') }, group && number - 1 === group.first && h('span', { class: 'ss-tag' }, `Superset ${group.letter} · ${group.size} back to back`), head, bodyWrap);
 
     let rows = null;
     let popIndex = -1; // which set was just ticked (it gets a little pop animation)
@@ -353,6 +357,7 @@ export function renderWorkout(root, plan, date, goto, openStride = null) {
       // A new personal best? (by estimated 1 rep max, against every earlier session)
       if (s.done && !timed && isRecord(s, best)) {
         haptic('success');
+        prPulse(li);
         toast(`🏆 New personal best: ${w.exercise} ${s.w} kg × ${s.r}`, { ms: 3500 });
       }
       const autoRest = getState().settings.autoRest !== false;
@@ -533,7 +538,8 @@ export function renderWorkout(root, plan, date, goto, openStride = null) {
       li,
       setOpen(open) {
         head.setAttribute('aria-expanded', String(open));
-        body.hidden = !open;
+        bodyWrap.setAttribute('aria-hidden', String(!open));
+        bodyWrap.inert = !open;
         li.classList.toggle('open', open);
         if (open) {
           rows = rowsFor(ctx.rec(), w, last()); // always start from what is saved
@@ -625,9 +631,9 @@ export function renderWorkout(root, plan, date, goto, openStride = null) {
       const rec = ctx.rec();
       const s = workoutSummary(day, rec);
       const next = nextExercise(day, rec);
-      play.v.textContent = `${next ? day.workout.indexOf(next) + 1 : day.workout.length} / ${day.workout.length}`;
-      sets.v.textContent = `${s.setsDone} / ${s.setsTotal}`;
-      kg.v.textContent = s.volumeKg ? s.volumeKg.toLocaleString() : '0';
+      tickBump(play.v, `${next ? day.workout.indexOf(next) + 1 : day.workout.length} / ${day.workout.length}`);
+      tickBump(sets.v, `${s.setsDone} / ${s.setsTotal}`);
+      tickBump(kg.v, s.volumeKg ? s.volumeKg.toLocaleString() : '0');
     });
     return el;
   }

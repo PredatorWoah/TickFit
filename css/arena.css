@@ -115,17 +115,17 @@
 :root[data-style='arena'] .set-n { font-family: var(--font-display); font-size: 22px; font-weight: 900; }
 :root[data-style='arena'] .set-check { border-radius: 14px; }
 :root[data-style='arena'] .last-time { font-family: var(--font-mono); font-size: 13px; }
-:root[data-style='arena'] .wk-bar { border-radius: 18px; border-color: var(--line); background: var(--surface); }
+:root[data-style='arena'] .wk-bar { border-radius: 18px; border-color: var(--line); background: color-mix(in srgb, var(--surface) 88%, transparent); }
 :root[data-style='arena'] .live-dot { background: var(--live); }
 
 /* ----- Rest: a shot clock ----- */
-:root[data-style='arena'] .rest-bar { border: 1px solid var(--line); background: var(--surface); padding: 8px 10px; gap: 12px; }
-:root[data-style='arena'] .rest-ring { display: block; flex: none; width: 58px; height: 58px; transform: rotate(-90deg); }
-.rest-ring-track, .rest-ring-fill { fill: none; stroke-width: 5; }
+:root[data-style='arena'] .rest-bar { border: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); padding: 8px 10px; gap: 10px; }
+:root[data-style='arena'] .rest-ring { display: block; flex: none; width: 44px; height: 44px; transform: rotate(-90deg); }
+.rest-ring-track, .rest-ring-fill { fill: none; stroke-width: 5.5; }
 .rest-ring-track { stroke: var(--surface-3); }
 .rest-ring-fill { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: calc(var(--left, 1) * 100) 100; transition: stroke-dasharray 0.25s linear; }
-:root[data-style='arena'] .rest-title { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; opacity: 1; color: var(--muted); }
-:root[data-style='arena'] .rest-clock { font-size: 40px; line-height: 1; }
+:root[data-style='arena'] .rest-title { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; opacity: 1; color: var(--muted); }
+:root[data-style='arena'] .rest-clock { font-size: 34px; line-height: 1; }
 :root[data-style='arena'] .rest-bar.done { background: var(--accent); color: var(--accent-ink); }
 :root[data-style='arena'] .rest-bar.done .rest-title { color: var(--accent-ink); }
 
@@ -134,9 +134,13 @@
 :root[data-theme='light'][data-style='arena'] #nav { background: #0a0e18; border-color: #0a0e18; }
 :root[data-style='arena'] .tab { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #8f99b0; }
 :root[data-style='arena'] .tab.active { color: #ffc23d; }
-:root[data-style='arena'] .tab.active::after { content: ''; position: absolute; top: 0; left: 30%; right: 30%; height: 3px; border-radius: 0 0 3px 3px; background: #ffc23d; }
-:root[data-style='arena'] .tab { position: relative; }
-:root[data-style='arena'] .tab::before { display: none; }
+:root[data-style='arena'] .tab.active::after { display: none; }
+:root[data-style='arena'] .nav-pill { top: 0; height: 3px; background: transparent; }
+:root[data-style='arena'] .nav-pill::after { content: ''; display: block; width: 42%; height: 3px; margin: 0 auto; border-radius: 0 0 3px 3px; background: #ffc23d; }
+@media (min-width: 900px) {
+  :root[data-style='arena'] .nav-pill { border-radius: 14px; background: color-mix(in srgb, #ffc23d 14%, transparent); }
+  :root[data-style='arena'] .nav-pill::after { display: none; }
+}
 
 /* photos: the date like a scoreboard caption */
 :root[data-style='arena'] .ph-mark b { text-transform: uppercase; font-size: 24px; font-family: var(--font-display); font-weight: 900; }

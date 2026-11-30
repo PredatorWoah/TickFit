@@ -93,11 +93,37 @@ function gotoDate(date) {
   draw();
 }
 
+let navPill = null;
+let navResizeBound = false;
+
+/** Position the sliding active indicator on the active tab (horizontal on phone, vertical on desktop rail). */
+function syncNavPill() {
+  if (!navPill || nav.hidden) return;
+  const active = nav.querySelector('.tab.active');
+  if (!active) return;
+  const nr = nav.getBoundingClientRect();
+  const ar = active.getBoundingClientRect();
+  if (!ar.width || !ar.height) return;
+  const rail = window.matchMedia('(min-width: 900px)').matches;
+  if (rail) {
+    navPill.style.width = `${ar.width}px`;
+    navPill.style.height = `${ar.height}px`;
+    navPill.style.transform = `translate3d(0, ${ar.top - nr.top}px, 0)`;
+  } else {
+    navPill.style.width = `${ar.width}px`;
+    navPill.style.height = '';
+    navPill.style.transform = `translate3d(${ar.left - nr.left}px, 0, 0)`;
+  }
+  navPill.style.opacity = '1';
+}
+
 /** The tab bar is built once and then only updated, so the active tab can animate from one tab to the next. */
 function drawNav() {
   nav.hidden = view.screen === 'welcome';
-  if (nav.children.length !== TABS.length) {
+  if (nav.querySelectorAll('.tab').length !== TABS.length) {
     clear(nav);
+    navPill = h('span', { class: 'nav-pill', 'aria-hidden': 'true' });
+    nav.append(navPill);
     for (const t of TABS) {
       nav.append(
         h(
@@ -109,12 +135,17 @@ function drawNav() {
         )
       );
     }
+    if (!navResizeBound) {
+      navResizeBound = true;
+      window.addEventListener('resize', () => requestAnimationFrame(syncNavPill), { passive: true });
+    }
   }
   const activeTab = view.screen === 'stride' ? (view.strideDate ? 'workout' : 'more') : MORE_TAB_SCREENS.includes(view.screen) ? 'more' : view.screen;
   const { progress, settings } = getState();
   const stale = !backupCovered(settings, todayStr()) && backupStale({ loggedDays: loggedDayCount(progress), lastBackup: settings.lastBackup }, todayStr());
+  const tabs = nav.querySelectorAll('.tab');
   TABS.forEach((t, i) => {
-    const btn = nav.children[i];
+    const btn = tabs[i];
     const active = activeTab === t.id;
     btn.classList.toggle('active', active);
     if (active) btn.setAttribute('aria-current', 'page');
@@ -122,6 +153,7 @@ function drawNav() {
     const dot = btn.querySelector('.tab-dot');
     if (dot) dot.hidden = !stale;
   });
+  requestAnimationFrame(syncNavPill);
 }
 
 let lastScreenKey = null;
