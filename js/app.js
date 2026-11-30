@@ -192,7 +192,11 @@ function draw() {
   else if (s === 'more') renderMore(root, actions);
   else if (s === 'progress') renderProgress(root, plan, (date) => show('today', { date }));
   else if (isDayScreen(s) && isSkipped(getState().progress[plan.id], view.date)) renderSkipped(root, plan, view.date, gotoDate, draw);
-  else if (s === 'stride') renderStride(root, actions, view.strideDate);
+  else if (s === 'stride') {
+    const payload = view.stridePayload || null;
+    view.stridePayload = null;
+    renderStride(root, actions, view.strideDate, payload);
+  }
   else if (s === 'workout') {
     renderWorkout(root, plan, view.date, gotoDate, (date) => show('stride', { date }));
     root.prepend(skipRow(plan, view.date, draw));
@@ -371,6 +375,17 @@ function start() {
     },
     onChanged: draw,
   });
+  // Direct handoff from Stride Android app (MainActivity passes stride_json via receiveStrideExport / __pendingStride)
+  window.receiveStrideExport = (text) => {
+    if (!text) return;
+    view.stridePayload = text;
+    show('stride');
+  };
+  if (window.__pendingStride) {
+    const pending = window.__pendingStride;
+    window.__pendingStride = null;
+    window.receiveStrideExport(pending);
+  }
 }
 
 start();

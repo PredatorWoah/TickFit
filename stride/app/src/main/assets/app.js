@@ -11,25 +11,78 @@ if (state.plannerVersion !== 2) {
   state.override = null;
   state.plannerVersion = 2;
 }
-const geminiKeyStore = 'stride-gemini-v1';
-let key = '';
-try { key = (localStorage.getItem(geminiKeyStore) || '').trim(); } catch {}
-const saveKey = next => {
-  key = String(next || '').trim();
+const readPref = (k) => {
   try {
-    if (key) localStorage.setItem(geminiKeyStore, key);
-    else localStorage.removeItem(geminiKeyStore);
+    if (window.StrideFiles && window.StrideFiles.getPref) {
+      const v = window.StrideFiles.getPref(k);
+      if (v) return v;
+    }
+  } catch {}
+  try { return localStorage.getItem(k) || ''; } catch { return ''; }
+};
+const writePref = (k, v) => {
+  const val = v == null ? '' : String(v);
+  try { if (window.StrideFiles && window.StrideFiles.setPref) window.StrideFiles.setPref(k, val); } catch {}
+  try {
+    if (val) localStorage.setItem(k, val);
+    else localStorage.removeItem(k);
   } catch {}
 };
-const DEFAULT_MODEL = 'gemini-flash-latest';
-const MODEL_RE = /^[a-z0-9][a-z0-9.-]{2,60}$/;
-if (state.geminiModel === 'gemini-3.8-flash') state.geminiModel = DEFAULT_MODEL;
-const geminiModel = () => (MODEL_RE.test(state.geminiModel || '') ? state.geminiModel : DEFAULT_MODEL);
+
+const geminiKeyStore = 'stride-gemini-v1';
+const geminiModelStore = 'stride-gemini-model-v1';
+const geminiModelsCacheStore = 'stride-gemini-models-v1';
+const lookStore = 'stride-look-v1';
+const LOOKS = {
+  arena: { name: 'Arena', about: 'TickFit navy & gold', bg: '#0a0e18', light: false },
+  stride: { name: 'Stride', about: 'Deep navy & lime', bg: '#0a0e18', light: false },
+  bento: { name: 'Bento', about: 'Warm light pastel', bg: '#f4f4f0', light: true },
+};
+let look = LOOKS[readPref(lookStore)] ? readPref(lookStore) : 'arena';
+const applyLook = (next) => {
+  look = LOOKS[next] ? next : 'arena';
+  document.documentElement.setAttribute('data-look', look);
+  writePref(lookStore, look);
+  try {
+    if (window.StrideFiles && window.StrideFiles.setBars) {
+      window.StrideFiles.setBars(LOOKS[look].bg, LOOKS[look].light);
+    }
+  } catch {}
+};
+applyLook(look);
+
+let key = readPref(geminiKeyStore).trim();
+const saveKey = next => {
+  key = String(next || '').trim();
+  writePref(geminiKeyStore, key);
+};
+const DEFAULT_MODEL = 'gemini-2.5-flash';
+const MODEL_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{1,80}$/;
+const cleanModelId = raw => String(raw || '').trim().replace(/^models\//, '');
+const savedModel = cleanModelId(readPref(geminiModelStore) || state.geminiModel || '');
+if (savedModel && savedModel !== 'gemini-3.8-flash' && MODEL_RE.test(savedModel)) state.geminiModel = savedModel;
+else if (state.geminiModel === 'gemini-3.8-flash') state.geminiModel = DEFAULT_MODEL;
+const geminiModel = () => {
+  const m = cleanModelId(state.geminiModel || '');
+  return MODEL_RE.test(m) ? m : DEFAULT_MODEL;
+};
+const saveModel = next => {
+  const clean = cleanModelId(next);
+  state.geminiModel = MODEL_RE.test(clean) ? clean : DEFAULT_MODEL;
+  writePref(geminiModelStore, state.geminiModel);
+  save();
+};
+let fetchedModels = [];
+try { fetchedModels = JSON.parse(readPref(geminiModelsCacheStore) || '[]'); } catch { fetchedModels = []; }
+if (!Array.isArray(fetchedModels)) fetchedModels = [];
+let modelsBusy = false;
+let modelQuery = '';
+let showKeyPlain = false;
 let busy = false;
 let toastTimer;
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const save = () => localStorage.setItem(stateKey,JSON.stringify(state));
+const save = () => { try { localStorage.setItem(stateKey,JSON.stringify(state)); } catch {} };
 const button = (id, text, primary=false) => '<button id="'+id+'"'+(primary?' class="primary"':'')+'>'+text+'</button>';
 const labelDate = date => new Date(date+'T12:00:00').toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'});
 const options = (values,current) => Object.entries(Array.isArray(values)?Object.fromEntries(values.map(x=>[x,x])):values)
@@ -120,6 +173,72 @@ function exportDays(scope,days) {
   link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+function sendToTickFit(scope,days) {
+  const payload=JSON.stringify(transfer(scope,days),null,2);
+  if (window.StrideFiles && window.StrideFiles.sendToTickFit) {
+    if (window.StrideFiles.sendToTickFit(payload)) {
+      showNotice('Sent to TickFit (and copied to clipboard).');
+      return;
+    }
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(payload)
+      .then(()=>showNotice('Copied for TickFit. Open TickFit > From Stride > Paste from clipboard.'))
+      .catch(()=>exportDays(scope,days));
+    return;
+  }
+  exportDays(scope,days);
+}
+function rankModel(id) {
+  if (/^gemini-2\.5-flash$/.test(id)) return 1;
+  if (/^gemini-2\.5-pro$/.test(id)) return 2;
+  if (/^gemini-flash-latest$/.test(id)) return 3;
+  if (/^gemini-2\.5-flash-lite/.test(id)) return 4;
+  if (/^gemini-2\.0-flash$/.test(id)) return 5;
+  if (/flash/.test(id)) return 10;
+  if (/pro/.test(id)) return 20;
+  return 50;
+}
+function fetchModels() {
+  if (modelsBusy) return;
+  if (!key) { showNotice('Save your Gemini API key first.'); return; }
+  modelsBusy = true;
+  if (tab === 'setup') render();
+  if (window.StrideFiles && window.StrideFiles.listModels) {
+    window.StrideFiles.listModels(key);
+    return;
+  }
+  fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
+    headers: { 'x-goog-api-key': key },
+    signal: AbortSignal.timeout(25000),
+  })
+    .then(async (r) => geminiModelsResult(r.ok ? await r.text() : 'Gemini returned HTTP ' + r.status + '. Check your API key.'))
+    .catch(() => geminiModelsResult('Could not reach Gemini to fetch models.'));
+}
+function geminiModelsResult(result) {
+  modelsBusy = false;
+  try {
+    const data = JSON.parse(result);
+    if (!Array.isArray(data.models)) throw Error('No models returned.');
+    const list = data.models
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => ({ id: cleanModelId(m.name), label: m.displayName || cleanModelId(m.name) }))
+      .filter((m) => MODEL_RE.test(m.id) && !/embedding|imagen|veo|aqa|tts/i.test(m.id))
+      .sort((a, b) => rankModel(a.id) - rankModel(b.id) || a.id.localeCompare(b.id));
+    if (!list.length) {
+      showNotice('No text generation models were returned for this key.');
+    } else {
+      fetchedModels = list;
+      writePref(geminiModelsCacheStore, JSON.stringify(list));
+      if (!list.some((m) => m.id === geminiModel())) saveModel(list[0].id);
+      showNotice('Loaded ' + list.length + ' Gemini models.');
+    }
+  } catch {
+    showNotice(typeof result === 'string' && !result.startsWith('{') ? result : 'Could not read models from Gemini.');
+  }
+  if (tab === 'setup') render();
+}
+window.geminiModelsResult = geminiModelsResult;
 let messages = [];
 let suggestionIds = [];
 let requestCatalog = [];
@@ -248,10 +367,11 @@ function renderToday() {
     (custom?'Custom workout':scheduled?'Week plan':'Suggested')+'</span></div>'+
     (tip?'<p class="tip">'+esc(tip)+'</p>':'')+
     (day.workout.length?groupedExercises(day.workout,item=>exerciseCard(item,tip),groupOrder):'<p>No exercises planned for today.</p>')+
-    '<div class="actions">'+button('exportDay','Export to TickFit',true)+(custom?button('reset','Follow week plan'):'')+'</div></section>';
+    '<div class="actions">'+button('sendToday','Send to TickFit',true)+button('exportDay','Save JSON')+(custom?button('reset','Follow week plan'):'')+'</div></section>';
   document.querySelector('#editToday').onclick=()=>{draft=null;go('editor');};
   document.querySelector('#openChat').onclick=()=>{draft=null;go('chat');};
   document.querySelector('#openCoach').onclick=()=>{draft=null;go('coach');};
+  document.querySelector('#sendToday').onclick=()=>sendToTickFit('day',[day]);
   document.querySelector('#exportDay').onclick=()=>exportDays('day',[day]);
   document.querySelector('#reset')?.addEventListener('click',()=>{
     state.override=null;draft=null;save();render();showNotice('Today is following your week plan.');
@@ -397,7 +517,7 @@ function renderCoach() {
     (dr?'<section class="card"><h2>Your draft</h2>'+(dr.summary?'<p class="tip">'+esc(dr.summary)+'</p>':'')+
       (dr.warnings.length?'<ul class="warnings">'+dr.warnings.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>':'')+
       dr.exercises.map(item=>exerciseCard({...item,reps:item.reps+(item.weight?' @ '+item.weight:'')})).join('')+
-      '<div class="actions">'+button('coachUse','Use for today',true)+button('coachExport','Use and export to TickFit')+'</div></section>':'');
+      '<div class="actions">'+button('coachUse','Use for today',true)+button('coachSend','Use & send to TickFit')+button('coachExport','Save JSON')+'</div></section>':'');
   document.querySelector('#backToday').onclick=()=>go('today');
   document.querySelector('#coachGo').disabled=coach.busy || !ask.total;
   document.querySelector('#coachGo').onclick=sendCoach;
@@ -422,16 +542,35 @@ function renderCoach() {
     return state.override;
   };
   document.querySelector('#coachUse')?.addEventListener('click',()=>{use();coach.draft=null;go('today');showNotice('Coach workout saved for today.');});
+  document.querySelector('#coachSend')?.addEventListener('click',()=>{const day=use();coach.draft=null;go('today');sendToTickFit('day',[day]);});
   document.querySelector('#coachExport')?.addEventListener('click',()=>{const day=use();coach.draft=null;go('today');exportDays('day',[day]);});
 }
 
 const weekExclusions = new Set();
+function weekVolumeCard(days) {
+  const counts = {};
+  for (const day of days) {
+    for (const item of day.workout || []) {
+      const m = coachMuscle(item.focus || classify(item.exercise)[0]);
+      if (m === 'Other') continue;
+      counts[m] = (counts[m] || 0) + (Number(item.sets) || 3);
+    }
+  }
+  const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  if (!entries.length) return '';
+  const max = Math.max(12, ...entries.map(([, n]) => n));
+  return '<section class="card"><div class="section-heading"><h2>Weekly sets by muscle</h2><span class="count">' +
+    entries.reduce((t, [, n]) => t + n, 0) + ' sets</span></div><div class="vol-bars">' +
+    entries.map(([m, n]) => '<div class="vol-row"><span>' + esc(m) + '</span><div class="vol-track"><i style="width:' + Math.min(100, Math.round((n / max) * 100)) + '%"></i></div><b>' + n + '</b></div>').join('') +
+    '</div></section>';
+}
 function renderWeek() {
   const days=state.plan.length && state.plan.at(-1).date>=dateKey()?state.plan:makeWeek();
   const effective=days.map(day=>state.override?.date===day.date?state.override:day);
   const now=dateKey();
   screen.innerHTML='<section class="hero"><div class="eyebrow">7-DAY PLAN</div><h1>Your week</h1><p>'+esc(labelDate(days[0].date))+' to '+esc(labelDate(days.at(-1).date))+'</p></section>'+
-    '<div class="actions">'+button('build','Generate from today',true)+button('exportWeek','Export checked week')+'</div>'+
+    '<div class="actions">'+button('build','Generate from today',true)+button('sendWeek','Send week to TickFit')+button('exportWeek','Save JSON')+'</div>'+
+    weekVolumeCard(effective)+
     effective.map(day=>{
       const past=day.date<now;
       const tip=sharedTip(day.workout);
@@ -445,28 +584,54 @@ function renderWeek() {
   document.querySelectorAll('.weekPick').forEach(input=>{input.onchange=()=>{
     if(input.checked)weekExclusions.delete(input.value);else weekExclusions.add(input.value);
   };});
-  // only today on: TickFit never changes a day that has passed
-  document.querySelector('#exportWeek').onclick=()=>{
+  const checkedUpcoming = () => {
     const ahead=upcoming(effective,now);
-    if(!ahead.length){showNotice('Every day of this week has passed. Tap Generate from today.');return;}
-    exportDays('week',ahead.map(day=>({...day,workout:day.workout.filter(item=>!weekExclusions.has(day.date+'|'+item.id))})));
+    if(!ahead.length){showNotice('Every day of this week has passed. Tap Generate from today.');return null;}
+    return ahead.map(day=>({...day,workout:day.workout.filter(item=>!weekExclusions.has(day.date+'|'+item.id))}));
   };
+  document.querySelector('#sendWeek').onclick=()=>{ const list=checkedUpcoming(); if(list) sendToTickFit('week',list); };
+  document.querySelector('#exportWeek').onclick=()=>{ const list=checkedUpcoming(); if(list) exportDays('week',list); };
 }
 function renderSetup() {
   const c=state.config;
-  screen.innerHTML='<section class="hero"><div class="eyebrow">TRAINING PROFILE</div><h1>Setup</h1><p>Choose your baseline. Change equipment or focus on any given day.</p></section>'+
+  const curModel = geminiModel();
+  const q = modelQuery.trim().toLowerCase();
+  const filteredModels = fetchedModels.filter(m => !q || m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q));
+  const modelOptions = (() => {
+    const list = filteredModels.slice();
+    if (!q && !list.some(m => m.id === curModel)) list.unshift({ id: curModel, label: curModel + ' (current)' });
+    return list.map(m => '<option value="' + esc(m.id) + '"' + (m.id === curModel ? ' selected' : '') + '>' + esc(m.label === m.id ? m.id : m.label + ' — ' + m.id) + '</option>').join('');
+  })();
+  const hasTF = !!(window.StrideFiles && window.StrideFiles.hasTickFit && window.StrideFiles.hasTickFit());
+
+  screen.innerHTML='<section class="hero"><div class="eyebrow">TRAINING PROFILE</div><h1>Setup</h1><p>Choose your look, baseline, TickFit sync, and Gemini model.</p></section>'+
+    '<section class="card"><h2>Look</h2><div class="look-pick" role="group" aria-label="Look">'+
+      Object.entries(LOOKS).map(([id, info]) => '<button type="button" class="look-opt look-' + id + '" data-look="' + id + '" aria-pressed="' + (look === id) + '"><b>' + esc(info.name) + '</b><small>' + esc(info.about) + '</small></button>').join('') +
+    '</div></section>'+
+    '<section class="card"><div class="section-heading"><h2>Gemini AI</h2><span class="pill '+(key?'ok':'')+'">'+(key?'Key saved ✓':'Not set')+'</span></div>'+
+      '<p>Powers AI coach and Gemini chat. Your key is stored privately in Android app preferences on this device.</p>'+
+      '<label>API key<div class="key-row"><input id="key" type="'+(showKeyPlain?'text':'password')+'" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste Gemini API key (AIza...)" value="'+esc(key)+'"><button type="button" id="toggleKey" class="ghost">'+(showKeyPlain?'Hide':'Show')+'</button></div></label>'+
+      '<div class="actions">'+button('saveKeyBtn','Save key & fetch models',true)+(key?button('clearKey','Clear key'):'')+'</div>'+
+      '<div class="model-box"><div class="section-heading"><h3>Model</h3><span class="count">'+(fetchedModels.length?fetchedModels.length+' available':'Default')+'</span></div>'+
+        (fetchedModels.length > 5 ? '<input id="modelSearch" type="search" placeholder="Filter models (e.g. flash, pro, 2.5)" value="'+esc(modelQuery)+'">' : '') +
+        (fetchedModels.length
+          ? '<label>Choose model<select id="modelSelect">' + (modelOptions || '<option value="'+esc(curModel)+'">No matches</option>') + '</select></label>'
+          : '<label>Model ID<input id="model" autocomplete="off" autocapitalize="off" spellcheck="false" value="'+esc(curModel)+'"></label>') +
+        '<div class="actions">'+button('fetchModelsBtn', modelsBusy ? 'Fetching models…' : fetchedModels.length ? 'Refresh models' : 'Fetch models from Google')+'</div>'+
+        (fetchedModels.length ? '<details class="custom-model"><summary>Or type a custom model ID</summary><label>Custom model<input id="model" autocomplete="off" autocapitalize="off" spellcheck="false" value="'+esc(curModel)+'"></label></details>' : '') +
+      '</div>'+
+      '<label class="check"><input type="checkbox" id="sendHistory" '+(state.includeHistory?'checked':'')+'> Include up to 10 recent workout records in coaching requests</label></section>'+
+    '<section class="card"><h2>TickFit sync</h2><p>'+state.history.length+' workout records · '+state.library.length+' imported exercises. Import a TickFit backup to seed your history and exercises; send workouts back in one tap.</p>'+
+    '<div class="actions">'+button('import','Import TickFit backup',true)+(hasTF?button('openTickFit','Open TickFit'):'')+(state.history.length || state.library.length?button('clear','Clear imported data'):'')+'</div></section>'+
     '<section class="card"><h2>Training preferences</h2>'+field('goal','Goal',['General fitness','Muscle growth','Strength'],c.goal)+checks('environment','Available equipment',EQUIPMENT,equipmentList(c.mode))+
     field('level','Experience',['New','Some experience','Experienced'],c.level)+field('frequency','Strength days per week',[2,3,4,5,6],c.days)+field('minutes','Time per session',[20,30,40,50,60,75],c.minutes)+
     '<div class="actions">'+button('saveProfile','Save and generate week',true)+'</div></section>'+
-    '<section class="card"><h2>TickFit history</h2><p>'+state.history.length+' workout records · '+state.library.length+' imported exercises. A new backup refreshes both and rebuilds your week.</p>'+
-    '<div class="actions">'+button('import','Import TickFit backup')+(state.history.length || state.library.length?button('clear','Clear imported data'):'')+'</div></section>'+
-    '<section class="card"><h2>Gemini</h2><p>Chat about your training and get exercise suggestions. Your key is saved on this device. Requests send your chat, exercise options, and training preferences to Google.</p>'+
-    '<label>API key<input id="key" type="password" autocomplete="off" placeholder="Enter Gemini API key"></label>'+
-    (key?'<div class="actions">'+button('clearKey','Clear key')+'</div>':'')+
-    '<label>Model<input id="model" autocomplete="off" autocapitalize="off" spellcheck="false" value="'+esc(geminiModel())+'"></label>'+
-    '<label class="check"><input type="checkbox" id="sendHistory" '+(state.includeHistory?'checked':'')+'> Include up to 10 recent workout records in coaching requests</label></section>'+
     '<section class="card"><h2>Training evidence</h2><p>Workouts use a curated exercise list and repeatable strength sessions. Programming reference: ACSM 2026 resistance training position stand (PMID 41843416).</p></section>';
+
   const val=id=>document.querySelector('#'+id).value;
+  document.querySelectorAll('[data-look]').forEach(btn => {
+    btn.onclick = () => { applyLook(btn.dataset.look); render(); };
+  });
   document.querySelector('#saveProfile').onclick=()=>{
     const mode=checked('environment');
     if(!mode.length){showNotice('Choose at least one equipment option.');return;}
@@ -475,23 +640,58 @@ function renderSetup() {
     state.plan=makeWeek();save();tab='week';render();showNotice('Training profile and week saved.');
   };
   document.querySelector('#import').onclick=()=>window.StrideFiles?window.StrideFiles.open():document.querySelector('#backup').click();
+  document.querySelector('#openTickFit')?.addEventListener('click',()=>{ if(!(window.StrideFiles && window.StrideFiles.openTickFit())) showNotice('Could not open TickFit.'); });
   document.querySelector('#clear')?.addEventListener('click',()=>{state.history=[];state.library=[];draft=null;state.plan=makeWeek();state.override=null;save();render();showNotice('Imported data cleared.');});
-  const model=document.querySelector('#model');
-  model.onchange=()=>{
-    const value=model.value.trim().toLowerCase();
-    if(value && !MODEL_RE.test(value)){showNotice('Use a model name like '+DEFAULT_MODEL+'.');model.value=geminiModel();return;}
-    state.geminiModel=value || DEFAULT_MODEL;save();model.value=geminiModel();showNotice('Gemini model set to '+geminiModel()+'.');
-  };
+
   const input=document.querySelector('#key');
-  input.value=key;
-  const persistKey=()=>{
-    const had=!!key;
-    saveKey(input.value);
-    if (had !== !!key) render();
+  document.querySelector('#toggleKey').onclick=()=>{ showKeyPlain=!showKeyPlain; render(); };
+  const commitKey = (andFetch) => {
+    const next = input.value.trim();
+    saveKey(next);
+    if (!next) { showNotice('Gemini API key cleared.'); render(); return; }
+    showNotice('Gemini API key saved.');
+    if (andFetch) fetchModels();
+    else render();
   };
-  input.oninput=()=>{saveKey(input.value);};
-  input.onchange=persistKey;
-  document.querySelector('#clearKey')?.addEventListener('click',()=>{saveKey('');render();showNotice('Gemini API key cleared.');});
+  document.querySelector('#saveKeyBtn').onclick=()=>commitKey(true);
+  input.onkeydown=e=>{ if (e.key === 'Enter') { e.preventDefault(); commitKey(true); } };
+  input.onblur=()=>{ if (input.value.trim() !== key) saveKey(input.value); };
+  document.querySelector('#clearKey')?.addEventListener('click',()=>{ saveKey(''); fetchedModels=[]; writePref(geminiModelsCacheStore,''); render(); showNotice('Gemini API key cleared.'); });
+
+  const fetchBtn = document.querySelector('#fetchModelsBtn');
+  fetchBtn.disabled = modelsBusy;
+  fetchBtn.onclick = () => {
+    if (input.value.trim() && input.value.trim() !== key) saveKey(input.value);
+    fetchModels();
+  };
+  const select = document.querySelector('#modelSelect');
+  if (select) {
+    select.onchange = () => {
+      saveModel(select.value);
+      showNotice('Gemini model set to ' + geminiModel() + '.');
+      render();
+    };
+  }
+  const search = document.querySelector('#modelSearch');
+  if (search) {
+    search.oninput = () => {
+      modelQuery = search.value;
+      const pos = search.selectionStart;
+      render();
+      const s2 = document.querySelector('#modelSearch');
+      if (s2) { s2.focus(); try { s2.setSelectionRange(pos, pos); } catch {} }
+    };
+  }
+  const modelInput=document.querySelector('#model');
+  if (modelInput) {
+    modelInput.onchange=()=>{
+      const value=cleanModelId(modelInput.value);
+      if(value && !MODEL_RE.test(value)){showNotice('Use a model name like '+DEFAULT_MODEL+'.');modelInput.value=geminiModel();return;}
+      saveModel(value || DEFAULT_MODEL);
+      modelInput.value=geminiModel();
+      showNotice('Gemini model set to '+geminiModel()+'.');
+    };
+  }
   document.querySelector('#sendHistory').onchange=event=>{state.includeHistory=event.target.checked;save();};
 }
 function renderLibrary() {

@@ -13,7 +13,7 @@ import { todayStr, formatShort } from './dates.js';
 const CHANGES = new Set(['replace', 'clear', 'rename']);
 const MAX_FILE = 2 * 1024 * 1024;
 
-export function renderStride(root, actions, targetDate = null) {
+export function renderStride(root, actions, targetDate = null, initialText = null) {
   clear(root);
   const plan = getActivePlan();
   const result = h('div', { 'aria-live': 'polite' });
@@ -45,7 +45,7 @@ export function renderStride(root, actions, targetDate = null) {
     const read = readStride(text);
     if (!read) {
       return result.append(
-        h('div', { class: 'msg error' }, h('b', {}, "That isn't a Stride export."), h('p', {}, 'Choose a file you saved with "Export checked" or "Export checked week" in Stride. To bring in a whole plan instead, use More > New plan.'))
+        h('div', { class: 'msg error' }, h('b', {}, "That isn't a Stride export."), h('p', {}, 'Choose a file you saved with "Send to TickFit" or "Save JSON" in Stride. To bring in a whole plan instead, use More > New plan.'))
       );
     }
     if (!read.days.length) return result.append(h('div', { class: 'msg error' }, h('ul', {}, (read.errors.length ? read.errors : ['This Stride file has no days in it.']).map((x) => h('li', {}, x)))));
@@ -100,6 +100,16 @@ export function renderStride(root, actions, targetDate = null) {
     result.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
 
+  const readClipboard = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text || !text.trim()) return show(null, 'Your clipboard is empty. Tap "Send to TickFit" in Stride first.');
+      show(text);
+    } catch {
+      show(null, 'Could not read the clipboard. Use "Paste it instead" below.');
+    }
+  };
+
   const back = h('button', { class: 'btn ghost back-btn', type: 'button', onclick: () => actions.show(targetDate ? 'workout' : 'more', targetDate ? { date: targetDate } : {}) }, icon('back', 20), targetDate ? 'Workout' : 'More');
   root.append(
     h('div', { class: 'edit-bar' }, back, h('h1', { class: 'page-title tight' }, 'From Stride')),
@@ -109,11 +119,17 @@ export function renderStride(root, actions, targetDate = null) {
           'section',
           { class: 'card' },
           h('p', {}, targetDate ? `Put a day from Stride onto ${formatShort(targetDate)}. Only that day's exercises change.` : "Bring in a day or a week of exercises from Stride. You pick which dates change; the rest of your plan stays."),
-          h('button', { class: 'btn primary wide', type: 'button', onclick: () => fileInput.click() }, icon('upload', 18), 'Choose Stride file'),
+          h(
+            'div',
+            { class: 'btn-row' },
+            h('button', { class: 'btn primary', type: 'button', onclick: () => fileInput.click() }, icon('upload', 18), 'Choose file'),
+            navigator.clipboard && navigator.clipboard.readText && h('button', { class: 'btn', type: 'button', onclick: readClipboard }, icon('paste', 18), 'Paste from Stride')
+          ),
           fileInput,
-          h('details', { class: 'stride-paste' }, h('summary', {}, 'Paste it instead'), paste, h('button', { class: 'btn wide', type: 'button', onclick: () => show(paste.value) }, 'Read it')),
+          h('details', { class: 'stride-paste' }, h('summary', {}, 'Paste it manually'), paste, h('button', { class: 'btn wide', type: 'button', onclick: () => show(paste.value) }, 'Read it')),
           status,
           result
         )
   );
+  if (plan && initialText) show(initialText);
 }

@@ -65,12 +65,44 @@ edit(
   mainActivity,
   'public class MainActivity extends BridgeActivity {}',
   `public class MainActivity extends BridgeActivity {
+    private String pendingStrideJson = null;
+
     @Override
     protected void onCreate(android.os.Bundle savedInstanceState) {
         registerPlugin(TickFitWidgetPlugin.class); // the home screen widgets' bridge (android-app/native)
         registerPlugin(TickFitUpdatePlugin.class); // updates from inside the app (android-app/native)
         registerPlugin(TickFitScreenPlugin.class); // keeps the screen on during the rest timer (android-app/native)
         super.onCreate(savedInstanceState);
+        captureStrideIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureStrideIntent(intent);
+        deliverPendingStride();
+    }
+
+    private void captureStrideIntent(android.content.Intent intent) {
+        if (intent == null) return;
+        String payload = intent.getStringExtra("stride_json");
+        if (payload != null && !payload.isEmpty()) {
+            pendingStrideJson = payload;
+            intent.removeExtra("stride_json");
+        }
+    }
+
+    private void deliverPendingStride() {
+        if (pendingStrideJson == null || getBridge() == null || getBridge().getWebView() == null) return;
+        final String payload = pendingStrideJson;
+        pendingStrideJson = null;
+        final String quoted = org.json.JSONObject.quote(payload);
+        final android.webkit.WebView web = getBridge().getWebView();
+        web.post(() -> web.evaluateJavascript(
+            "if(window.receiveStrideExport){window.receiveStrideExport(" + quoted + ");}else{window.__pendingStride=" + quoted + ";}",
+            null
+        ));
     }
 
     @Override
@@ -81,6 +113,7 @@ edit(
             web.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
             web.setVerticalScrollBarEnabled(false);
             web.setHorizontalScrollBarEnabled(false);
+            deliverPendingStride();
         }
     }
 }`,
