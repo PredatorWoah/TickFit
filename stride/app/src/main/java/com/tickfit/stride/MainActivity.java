@@ -178,12 +178,13 @@ public final class MainActivity extends Activity {
             new Thread(() -> {
                 javax.net.ssl.HttpsURLConnection connection = null;
                 try {
-                    java.net.URL url = new java.net.URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100");
+                    java.net.URL url = new java.net.URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200");
                     connection = (javax.net.ssl.HttpsURLConnection) url.openConnection();
                     connection.setInstanceFollowRedirects(false);
                     connection.setRequestMethod("GET");
                     connection.setConnectTimeout(15000);
                     connection.setReadTimeout(25000);
+                    connection.setRequestProperty("Accept", "application/json");
                     connection.setRequestProperty("x-goog-api-key", cleanKey);
                     int status = connection.getResponseCode();
                     if (status != 200) {

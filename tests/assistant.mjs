@@ -77,5 +77,10 @@ eq('without permission: no history, no weight', [/72\.4/.test(noHist), /chose no
 const prompt = assistantPrompt(ctx, [{ role: 'you', text: 'hi' }, { role: 'ai', text: 'hello' }], 'swap bench');
 eq('the prompt asks for JSON and keeps the chat', [/ONLY one JSON object/.test(prompt), /Person: hi/.test(prompt), /Assistant: hello/.test(prompt), prompt.endsWith('Person: swap bench')], [true, true, true, true]);
 
+const sw = parseReply('{"reply":"Here you go.","actions":[{"type":"set_workout","exercises":[{"exercise":"Barbell Bench Press","sets":3,"reps":"8"},{"exercise":"Dumbbell Fly","sets":3,"reps":"12"}]}]}', D);
+eq('set_workout action cleans exercises', [sw.actions.length, sw.actions[0].type, sw.actions[0].exercises.length], [1, 'set_workout', 2]);
+eq('set_workout replaces the whole day', [applyAction(plan, sw.actions[0]).ok, dayFor(plan, D).workout.map((w) => w.exercise)], [true, ['Barbell Bench Press', 'Dumbbell Fly']]);
+eq('fuzzy replace matches partial name', [applyAction(plan, { type: 'replace_exercise', date: D, name: 'bench press', with: { exercise: 'Incline Dumbbell Press', sets: 3, reps: '10' } }).ok, dayFor(plan, D).workout[0].exercise], [true, 'Incline Dumbbell Press']);
+
 console.log(fail ? `\n${fail} failed` : '\nAll assistant tests passed');
 process.exit(fail ? 1 : 0);

@@ -29,8 +29,9 @@ export async function convertPlanWithAI(docText, opts = {}) {
 }
 
 /** The prompt for suggestions. Pure, so it can be tested. */
-export function suggestPrompt(kind, { dayLabel = '', focus = [], have = [], profile = null } = {}) {
+export function suggestPrompt(kind, { dayLabel = '', focus = [], have = [], query = '', profile = null } = {}) {
   const p = profile || {};
+  const q = String(query || '').trim();
   const about = [
     p.goal && `Goal: ${p.goal}.`,
     p.experience && `Experience: ${p.experience}.`,
@@ -45,6 +46,7 @@ export function suggestPrompt(kind, { dayLabel = '', focus = [], have = [], prof
   return [
     `You help someone plan ${kind === 'workout' ? 'a gym workout' : 'meals'} in a checklist app called TickFit.`,
     `Today is "${dayLabel || 'a training day'}"${focus.length ? `, focused on ${focus.join(', ')}` : ''}.`,
+    q ? `User request: "${q}". Match this request closely.` : '',
     have.length ? `They already have: ${have.join('; ')}. Suggest DIFFERENT ones that fit well with these.` : '',
     about.join(' '),
     kind === 'workout'

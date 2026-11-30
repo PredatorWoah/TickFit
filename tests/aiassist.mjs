@@ -20,6 +20,7 @@ ok(meals[1].items[0] === '1 apple' && meals[1].calories === undefined, 'a single
 ok(parseSuggestions('workout', 'Sorry, I cannot help').length === 0, 'a non-JSON reply gives nothing');
 ok(parseSuggestions('workout', JSON.stringify(Array.from({ length: 20 }, (_, i) => ({ exercise: 'E' + i })))).length === 8, 'at most 8 suggestions');
 ok(activeAI() === null, 'no key, no AI');
+ok(/User request: "upper chest with cables"/.test(suggestPrompt('workout', { query: 'upper chest with cables' })), 'vague query is passed into suggestPrompt');
 
 console.log(fail ? `\n${fail} failed` : '\nAll AI helper tests passed');
 process.exit(fail ? 1 : 0);

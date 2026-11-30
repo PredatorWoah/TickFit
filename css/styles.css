@@ -1227,3 +1227,11 @@ body.has-wkbar .toast { bottom: calc(var(--nav-h) + var(--nav-lift) + 88px + var
   body.has-wkbar .ai-fab { bottom: 100px; }
   .home-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* AI vague search & auto-add bar inside Choose exercises / meals */
+.pick-ai-bar { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 8px; padding: 12px; border-radius: 16px; background: var(--surface-2); border: 1px solid var(--line); }
+.pick-ai-row { display: flex; gap: 8px; align-items: center; }
+.pick-ai-row .pick-search { flex: 1; min-width: 0; margin: 0; background: var(--surface); }
+.pick-ai-row .btn { flex: none; min-height: 46px; }
+.pick-ai-bar .hint { margin: 0; }
+.pick-ai-bar .pick-suggest { align-self: flex-start; margin: 0; }

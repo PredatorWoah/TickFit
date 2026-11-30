@@ -19,6 +19,8 @@ const QUICK = [
   'Summarise my last week',
   'How is my progress? Be honest',
   "Make today's workout doable at home with no equipment",
+  'Swap an exercise today for something shoulder-friendly',
+  'Build me a 30 min dumbbell workout for today',
   "Lower today's calories by about 300",
   'Add more protein to my meals',
   'Review my goal and suggest changes',

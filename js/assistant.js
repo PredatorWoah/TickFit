@@ -86,13 +86,14 @@ export function assistantContext(state, plan, date, { history = true, today = to
 
 export const ACTION_HELP = `Actions you can propose (all optional, only when the person asks for a change):
 {"type":"add_exercise","date":"YYYY-MM-DD","exercise":{"exercise":"Lat Pulldown","sets":3,"reps":"8 to 12","weight":"40 kg","rest":"90s","notes":"short tip"}}
-{"type":"replace_exercise","date":"YYYY-MM-DD","name":"exact current exercise name","with":{same fields as exercise}}
-{"type":"remove_exercise","date":"YYYY-MM-DD","name":"exact current exercise name"}
-{"type":"edit_exercise","name":"exact name","changes":{"sets":4,"reps":"6 to 8","weight":"60 kg","rest":"2 min","notes":"..."}}  (changes the plan everywhere)
+{"type":"replace_exercise","date":"YYYY-MM-DD","name":"current exercise name","with":{same fields as exercise}}
+{"type":"remove_exercise","date":"YYYY-MM-DD","name":"current exercise name"}
+{"type":"set_workout","date":"YYYY-MM-DD","exercises":[{same fields as exercise}, ...]}  (replaces all exercises on that day at once)
+{"type":"edit_exercise","name":"exercise name","changes":{"sets":4,"reps":"6 to 8","weight":"60 kg","rest":"2 min","notes":"..."}}  (changes the plan everywhere)
 {"type":"add_meal","date":"YYYY-MM-DD","meal":{"name":"Paneer wrap","time":"1:00 PM","items":["100 g paneer","2 rotis"],"calories":520,"protein":28}}
-{"type":"replace_meal","date":"YYYY-MM-DD","name":"exact current meal name","with":{same fields as meal}}
-{"type":"remove_meal","date":"YYYY-MM-DD","name":"exact current meal name"}
-{"type":"edit_meal","name":"exact name","changes":{"items":[...],"calories":450,"protein":30,"time":"8:00 AM"}}  (changes the plan everywhere)
+{"type":"replace_meal","date":"YYYY-MM-DD","name":"current meal name","with":{same fields as meal}}
+{"type":"remove_meal","date":"YYYY-MM-DD","name":"current meal name"}
+{"type":"edit_meal","name":"meal name","changes":{"items":[...],"calories":450,"protein":30,"time":"8:00 AM"}}  (changes the plan everywhere)
 {"type":"set_workout_numbers","date":"YYYY-MM-DD","minutes":55,"kcal":320}  (the time and calories of that day's workout)
 {"type":"set_water","liters":3}  (the daily water target, every day)
 {"type":"log_weight","date":"YYYY-MM-DD","kg":72.4}
@@ -164,6 +165,10 @@ export function cleanAction(a, fallbackDate) {
     case 'add_exercise': { const exercise = cleanExercise(a.exercise); return exercise && { type: a.type, date, exercise }; }
     case 'replace_exercise': { const w = cleanExercise(a.with); return w && name && { type: a.type, date, name, with: w }; }
     case 'remove_exercise': return name ? { type: a.type, date, name } : null;
+    case 'set_workout': {
+      const exercises = (Array.isArray(a.exercises) ? a.exercises : []).map(cleanExercise).filter(Boolean).slice(0, 14);
+      return exercises.length ? { type: a.type, date, exercises } : null;
+    }
     case 'edit_exercise': { const changes = cleanChanges(a.changes, 'workout'); return changes && name && { type: a.type, name, changes }; }
     case 'add_meal': { const meal = cleanMeal(a.meal); return meal && { type: a.type, date, meal }; }
     case 'replace_meal': { const w = cleanMeal(a.with); return w && name && { type: a.type, date, name, with: w }; }
@@ -201,6 +206,7 @@ export function describeAction(a) {
     case 'add_exercise': return `Add ${exText(a.exercise)} on ${shortDate(a.date)}`;
     case 'replace_exercise': return `On ${shortDate(a.date)}, swap ${a.name} for ${exText(a.with)}`;
     case 'remove_exercise': return `Take ${a.name} off ${shortDate(a.date)}`;
+    case 'set_workout': return `Replace ${shortDate(a.date)}'s workout with ${a.exercises.length} exercises (${a.exercises.map((e) => e.exercise).slice(0, 3).join(', ')}${a.exercises.length > 3 ? '…' : ''})`;
     case 'edit_exercise': return `Change ${a.name} in your plan (every day it appears): ${changesText(a.changes)}`;
     case 'add_meal': return `Add ${mealText(a.meal)} on ${shortDate(a.date)}`;
     case 'replace_meal': return `On ${shortDate(a.date)}, swap ${a.name} for ${mealText(a.with)}`;
@@ -224,13 +230,43 @@ function changeDay(plan, date, kind, fn) {
   pickItems(plan, date, kind, next);
   return true;
 }
-const findIn = (kind, list, name) => list.findIndex((x) => norm(nameOf(kind, x)) === norm(name));
+function findIn(kind, list, name) {
+  const q = norm(name);
+  if (!q) return -1;
+  const exact = list.findIndex((x) => norm(nameOf(kind, x)) === q);
+  if (exact >= 0) return exact;
+  const sub = list.findIndex((x) => {
+    const n = norm(nameOf(kind, x));
+    return n.includes(q) || q.includes(n);
+  });
+  if (sub >= 0) return sub;
+  const words = q.split(' ').filter((w) => w.length > 2);
+  if (!words.length) return -1;
+  let bestIdx = -1;
+  let bestScore = 0;
+  list.forEach((x, i) => {
+    const n = norm(nameOf(kind, x));
+    const hits = words.filter((w) => n.includes(w)).length;
+    const score = hits / words.length;
+    if (score >= 0.6 && score > bestScore) { bestScore = score; bestIdx = i; }
+  });
+  return bestIdx;
+}
 
 /** Everywhere an item with this name sits in the plan: every day and the library. */
 function editEverywhere(plan, kind, name, changes) {
   let n = 0;
+  const q = norm(name);
   const lists = [...plan.days.map((d) => d[kind]), ((plan.library || {})[kind === 'workout' ? 'exercises' : 'meals']) || []];
-  for (const list of lists) for (const x of list) if (norm(nameOf(kind, x)) === norm(name)) (Object.assign(x, changes), n++);
+  for (const list of lists) {
+    for (const x of list) {
+      const cur = norm(nameOf(kind, x));
+      if (cur === q || (q.length >= 4 && (cur.includes(q) || q.includes(cur)))) {
+        Object.assign(x, changes);
+        n++;
+      }
+    }
+  }
   return n > 0;
 }
 
@@ -247,6 +283,9 @@ export function applyAction(plan, a) {
       return changeDay(plan, a.date, 'workout', (l) => { const i = findIn('workout', l, a.name); if (i < 0) return null; l[i] = a.with; return l; }) ? { ok: true } : fail(`${a.name} is not on that day.`);
     case 'remove_exercise':
       return changeDay(plan, a.date, 'workout', (l) => { const i = findIn('workout', l, a.name); return i < 0 ? null : l.filter((_, k) => k !== i); }) ? { ok: true } : fail(`${a.name} is not on that day.`);
+    case 'set_workout':
+      pickItems(plan, a.date, 'workout', a.exercises.map((e) => ({ ...e })));
+      return { ok: true };
     case 'edit_exercise':
       return editEverywhere(plan, 'workout', a.name, a.changes) ? { ok: true } : fail(`${a.name} is not in your plan.`);
     case 'add_meal':

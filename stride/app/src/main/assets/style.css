@@ -185,5 +185,12 @@ legend{color:var(--dim);font-size:13px;padding:0 5px}
 .coach-row b{min-width:20px;text-align:center;font-variant-numeric:tabular-nums}
 .coach-total{border-top:1px solid var(--line);padding-top:10px;margin-top:8px}
 .warnings{margin:8px 0;padding-left:18px;color:#f6c46b;font-size:13px}
+.quick-chips{display:flex;gap:7px;overflow-x:auto;scrollbar-width:none;margin:10px 0 4px;padding:2px 0}
+.quick-chips::-webkit-scrollbar{display:none}
+.chip-btn{flex:none;min-height:36px;padding:0 12px;border-radius:999px;font-size:12px;font-weight:750;background:var(--surface-2);color:var(--text);border:1px solid var(--line);white-space:nowrap}
+.chip-btn[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.ai-finder{display:flex;gap:8px;align-items:center}
+.ai-finder input{flex:1;min-width:0}
+.ai-finder button{flex:none}
 @media (max-width:520px){.coach-grid{grid-template-columns:1fr;gap:2px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

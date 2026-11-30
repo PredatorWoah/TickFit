@@ -256,46 +256,88 @@ export function openPicker({ plan, date, kind, onDone, packet = null, keep = nul
         drawList();
       };
 
-      // ----- suggestions from the AI (only with AI helpers on in More) -----
+      // ----- suggestions & vague AI search (only with AI helpers on in More) -----
       const ai = activeAI();
       const aiStatus = h('p', { class: 'hint', role: 'status' });
+      const aiQuery = ai
+        ? h('input', {
+            type: 'text',
+            class: 'pick-search',
+            placeholder: isWorkout ? 'Ask AI: e.g. "upper chest with cables" or "knee-friendly legs"' : 'Ask AI: e.g. "quick 40g protein veg dinner"',
+            'aria-label': isWorkout ? 'Describe exercises you want AI to find' : 'Describe meals you want AI to find',
+          })
+        : null;
+      const runAiSuggest = async (customQuery) => {
+        if (!ai) return;
+        aiBtn.disabled = true;
+        if (aiFindBtn) aiFindBtn.disabled = true;
+        aiStatus.textContent = `Asking ${ai.name}...`;
+        try {
+          const day = plannedDay(plan, date);
+          const q = String(customQuery || '').trim();
+          const items = await suggest(kind, { dayLabel: day.label, focus: [...filter], have: chosen.map(nameOf), query: q });
+          const fresh = [];
+          const autoPick = [];
+          for (const { category, ...it } of items) {
+            const label = isWorkout ? it.exercise : it.name;
+            const existing = all.find((x) => nameOf(x).toLowerCase() === label.toLowerCase());
+            if (existing) {
+              if (q && !chosen.includes(existing)) autoPick.push(existing);
+              continue;
+            }
+            const cand = customCandidate(kind, label, category);
+            const built = { ...cand, item: { ...cand.item, ...it }, source: 'ai' };
+            fresh.push(built);
+            if (q) autoPick.push(built);
+          }
+          all.unshift(...fresh);
+          for (const cand of fresh) if (!cats.includes(cand.category)) cats.push(cand.category);
+          if (autoPick.length) chosen = [...chosen, ...autoPick];
+          aiStatus.textContent = q
+            ? autoPick.length
+              ? `Added ${autoPick.length} match${autoPick.length === 1 ? '' : 'es'} from ${ai.name} to your selection.`
+              : `${ai.name} didn't find anything new for that.`
+            : fresh.length
+            ? `${fresh.length} suggestion${fresh.length === 1 ? '' : 's'} from ${ai.name}, marked "suggested". Tick the ones you want.`
+            : `${ai.name} only suggested things already in your list.`;
+          if (q) aiQuery.value = '';
+          query = '';
+          search.value = '';
+          filter = new Set();
+          drawChips();
+          drawList();
+        } catch (e) {
+          aiStatus.textContent = e.message;
+        } finally {
+          aiBtn.disabled = false;
+          if (aiFindBtn) aiFindBtn.disabled = false;
+        }
+      };
       const aiBtn = ai
         ? h(
             'button',
             {
               class: 'btn small pick-suggest',
               type: 'button',
-              onclick: async () => {
-                aiBtn.disabled = true;
-                aiStatus.textContent = `Asking ${ai.name}...`;
-                try {
-                  const day = plannedDay(plan, date);
-                  const items = await suggest(kind, { dayLabel: day.label, focus: [...filter], have: chosen.map(nameOf) });
-                  const fresh = items
-                    .map(({ category, ...it }) => {
-                      const cand = customCandidate(kind, isWorkout ? it.exercise : it.name, category);
-                      return { ...cand, item: { ...cand.item, ...it }, source: 'ai' };
-                    })
-                    .filter((cand) => !all.some((x) => nameOf(x).toLowerCase() === nameOf(cand).toLowerCase()));
-                  all.unshift(...fresh);
-                  for (const cand of fresh) if (!cats.includes(cand.category)) cats.push(cand.category);
-                  aiStatus.textContent = fresh.length ? `${fresh.length} suggestion${fresh.length === 1 ? '' : 's'} from ${ai.name}, marked "suggested". Tick the ones you want.` : `${ai.name} only suggested things already in your list.`;
-                  query = '';
-                  search.value = '';
-                  filter = new Set();
-                  drawChips();
-                  drawList();
-                } catch (e) {
-                  aiStatus.textContent = e.message;
-                } finally {
-                  aiBtn.disabled = false;
-                }
-              },
+              onclick: () => runAiSuggest(''),
             },
             icon('sparkle', 18),
             `Suggest ${isWorkout ? 'exercises' : 'meals'} with ${ai.name}`
           )
         : null;
+      const aiFindBtn = ai
+        ? h(
+            'button',
+            {
+              class: 'btn small primary',
+              type: 'button',
+              onclick: () => runAiSuggest(aiQuery.value),
+            },
+            'Find & add'
+          )
+        : null;
+      if (aiQuery) aiQuery.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), runAiSuggest(aiQuery.value)));
+      const aiBar = ai ? h('div', { class: 'pick-ai-bar' }, h('div', { class: 'pick-ai-row' }, aiQuery, aiFindBtn), aiBtn, aiStatus) : null;
 
       const save = () => {
         savePick(plan, date, kind, chosen);
@@ -309,7 +351,7 @@ export function openPicker({ plan, date, kind, onDone, packet = null, keep = nul
         h('p', { class: 'hint' }, isWorkout ? 'Pick the exercises for this day only. The plan itself stays the same, and your logged sets are kept.' : 'Pick the meals for this day only. The plan itself stays the same.'),
         chips,
         search,
-        ...(aiBtn ? [aiBtn, aiStatus] : []), // (append() would print a null as the word "null")
+        ...(aiBar ? [aiBar] : []), // (append() would print a null as the word "null")
         count,
         list,
         h(
