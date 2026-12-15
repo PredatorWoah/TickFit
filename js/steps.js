@@ -1,19 +1,11 @@
-// steps.js
-// Android app only: today's steps (and the last week's) from Health Connect, Android's own health store that
-// Google Fit, Samsung Health, Fitbit and most watches write into. TickFit only READS step counts, nothing
-// else, and only after you turn it on in More and allow it. Nothing leaves the phone.
-//
-// Uses the Health plugin (@capgo/capacitor-health). Counts are kept in state.stepLog { "YYYY-MM-DD": 8412 }
-// so they show offline and go into the backup and the spreadsheet export.
-
+// Health Connect data is read by ActivitySync. Only steps join the existing plan backup.
 import { getState, setSetting, setSteps } from './store.js';
-import { todayStr, addDays, fromStr } from './dates.js';
+import { fromStr } from './dates.js';
 import { isNative, nativePlugin } from './platform.js';
+import { h, toast } from './dom.js';
 
-const DAYS_BACK = 7;
-
-export const stepsAvailable = () => isNative() && !!nativePlugin('Health');
-export const stepsOn = () => stepsAvailable() && getState().settings.steps === true;
+export const stepsOn = () => isNative() && getState().settings.steps === true;
+export const stepsFor = date => getState().stepLog?.[date] ?? null;
 
 /** A plain number of steps, or null for anything odd. Pure. */
 export function validSteps(v) {
@@ -31,66 +23,151 @@ export function midnightIso(date) {
   return d.toISOString();
 }
 
-/**
- * Turn steps on: checks Health Connect is there and asks for permission to read steps.
- * Returns { ok, message }.
- */
-export async function connectSteps() {
-  const Health = nativePlugin('Health');
-  if (!isNative() || !Health) return { ok: false, message: 'Steps work in the TickFit Android app.' };
-  try {
-    const a = await Health.isAvailable();
-    if (!a || !a.available) return { ok: false, message: 'Health Connect is not on this phone. Install "Health Connect by Android" from the Play Store (Android 14 and newer have it built in), then try again.' };
-    const s = await Health.requestAuthorization({ read: ['steps'] });
-    if (!s || !(s.readAuthorized || []).includes('steps')) return { ok: false, message: 'TickFit was not allowed to read steps. You can allow it in Health Connect.' };
-    setSetting('steps', true);
-    await refreshSteps();
-    return { ok: true, message: 'Steps connected' };
-  } catch (e) {
-    return { ok: false, message: (e && e.message) || 'Could not connect to Health Connect.' };
-  }
-}
-
-export function stopSteps() {
-  setSetting('steps', false);
-}
-
+const fields = {
+  STEPS: 'Steps', EXERCISE: 'Workouts and duration', ACTIVE_CALORIES_BURNED: 'Active calories',
+  TOTAL_CALORIES_BURNED: 'Total calories', HEART_RATE: 'Heart rate', DISTANCE: 'Distance',
+  SLEEP: 'Sleep', WEIGHT: 'Weight', BODY_FAT: 'Body fat', HEALTH_DATA_IN_BACKGROUND: 'Hourly background sync',
+};
+const background = 'HEALTH_DATA_IN_BACKGROUND';
+let snapshot = { enabled: [], days: {} };
 let busy = false;
+let error = '';
+export const healthOn = () => snapshot.enabled.length > 0 || stepsOn();
 
-/** Read the last week's steps into stepLog. Quietly does nothing when off or when anything goes wrong. */
-export async function refreshSteps() {
-  const Health = nativePlugin('Health');
-  if (!stepsOn() || !Health || busy) return false;
+function accept(result) {
+  snapshot = { enabled: [], days: {}, ...result };
+  const showSteps = snapshot.enabled.includes('STEPS');
+  if (showSteps !== stepsOn()) setSetting('steps', showSteps);
+  if (showSteps) for (const [date, day] of Object.entries(snapshot.days)) {
+    const count = validSteps(day.steps);
+    if (count !== null) setSteps(date, count);
+  }
+  error = result.partial ? 'Some permissions were declined. Only allowed data will sync.' : '';
+}
+
+async function sync(keys, onChange) {
+  const plugin = nativePlugin('ActivitySync');
+  if (!plugin || busy) return;
   busy = true;
   try {
-    const today = todayStr();
-    for (let i = DAYS_BACK - 1; i >= 0; i--) {
-      const date = addDays(today, -i);
-      // one query per day, exactly from local midnight to midnight, so the day never shifts with time zones
-      const { samples = [] } = await Health.queryAggregated({ dataType: 'steps', startDate: midnightIso(date), endDate: midnightIso(addDays(date, 1)), bucket: 'day', aggregation: 'sum' });
-      const n = validSteps(samples.reduce((t, s) => t + (Number(s.value) || 0), 0));
-      if (n !== null && (n > 0 || date === today)) setSteps(date, n);
+    if (keys) {
+      accept(await plugin.configure({ keys }));
+    } else {
+      const cached = await plugin.refresh({ cached: true, legacySteps: stepsOn() });
+      accept(cached);
+      if (!healthOn()) return;
+      onChange?.();
+      accept(await plugin.refresh());
     }
-    return true;
-  } catch {
-    return false;
+  } catch (e) {
+    error = e.message || 'Check Health Connect and try again.';
+    if (keys) {
+      // A change of consent can succeed even when data retrieval fails.
+      try {
+        const message = error;
+        accept(await plugin.refresh({ cached: true }));
+        error = message;
+      } catch { snapshot.days = {}; }
+    }
   } finally {
     busy = false;
+    onChange?.();
   }
 }
 
-/** Steps for a date from the log, or null. */
-export const stepsFor = (date) => {
-  const v = (getState().stepLog || {})[date];
-  return typeof v === 'number' ? v : null;
-};
-
-let listening = false;
-/** Refresh on start and whenever the app comes back to the front. */
 export function startSteps(onChange) {
-  if (listening || !isNative()) return;
-  listening = true;
-  const run = async () => (await refreshSteps()) && onChange && onChange();
+  if (!isNative()) return;
+  const run = () => sync(null, onChange);
   run();
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && run());
+  // Catch delayed watch uploads during a long foreground session.
+  setInterval(() => document.visibilityState === 'visible' && healthOn() && run(), 15 * 60000);
+}
+
+export function healthSettings(redraw) {
+  const options = Object.entries(fields).map(([key, label]) => {
+    const input = h('input', { type: 'checkbox', checked: snapshot.enabled.includes(key), value: key });
+    return { input, row: h('label', { class: 'health-option' }, label, input) };
+  });
+  const status = h('p', { class: 'hint', role: 'status' }, error || (snapshot.at
+    ? 'Last sync · ' + new Date(snapshot.at).toLocaleString() : 'Choose what TickFit can read.'));
+  async function apply(keys) {
+    if (busy) return toast('Sync in progress. Try again in a moment.');
+    if (keys?.includes(background) && keys.length === 1) return toast('Choose at least one metric first.');
+    status.textContent = 'Syncing…';
+    await sync(keys, redraw);
+    toast(error || (healthOn() ? 'Health data refreshed' : 'Health sync off'));
+  }
+  return h('section', { class: 'health-settings' },
+    h('p', { class: 'hint' }, 'In Samsung Health settings, allow sharing with Health Connect. TickFit reads the last seven days from all connected sources. Background timing depends on Android.'),
+    ...options.map(o => o.row), status,
+    h('button', { class: 'btn primary wide', onclick: () => apply(options.filter(o => o.input.checked).map(o => o.input.value)) }, 'Save and sync'),
+    healthOn() && h('div', { class: 'health-actions' },
+      h('button', { class: 'btn', onclick: () => apply(null) }, 'Sync now'),
+      h('button', { class: 'btn', onclick: () => apply([]) }, 'Disconnect')),
+    h('p', { class: 'hint' }, 'Disconnect clears the health cache. Previous step counts stay in your log. Revoke access in Android’s Health Connect settings.'));
+}
+
+// Recompute matches on every refresh. A longer workout or a duplicate from another app
+// cannot create a second TickFit log. A manually entered duration always wins.
+export function matchSession(session, sessions = []) {
+  if (!session?.end || session.end <= session.start) return null;
+  let best = null, score = 0;
+  for (const item of sessions) {
+    const shared = Math.min(session.end, item.end) - Math.max(session.start, item.start);
+    const span = Math.max(session.end, item.end) - Math.min(session.start, item.start);
+    if (shared > 0 && shared / span >= 0.5 && shared / span > score) {
+      best = item;
+      score = shared / span;
+    }
+  }
+  return best;
+}
+
+export function uniqueSessions(sessions, match) {
+  const entries = match ? [match] : [];
+  for (const s of sessions) {
+    if (!entries.some(other => Math.abs(s.start - other.start) < 60000 && Math.abs(s.end - other.end) < 60000)) entries.push(s);
+  }
+  return entries;
+}
+
+export function matchedWorkout(date, record) {
+  return matchSession(record?.session, snapshot.days[date]?.sessions);
+}
+
+const minutes = n => {
+  const m = Math.round(n);
+  return m < 60 ? m + ' min' : Math.floor(m / 60) + 'h' + (m % 60 ? ' ' + m % 60 + 'm' : '');
+};
+const format = (n, digits = 0) => n.toLocaleString(undefined, { maximumFractionDigits: digits });
+function numbers(data) {
+  return [
+    ['Active kcal', data.active], ['Total kcal', data.total], ['Distance · km', data.km, 2],
+    ['Avg bpm', data.avg], ['Peak bpm', data.peak], ['Sleep', data.sleep, 0, minutes],
+    ['Avg kg', data.kg, 1], ['Body fat %', data.fat, 1],
+  ].filter(([, n]) => Number.isFinite(n)).map(([label, n, digits, render]) =>
+    h('div', {}, h('small', {}, label), h('strong', {}, render ? render(n) : format(n, digits))));
+}
+
+export function activityCard(date, record, matchedOnly = false) {
+  const day = snapshot.days[date];
+  if (!day) return null;
+  const sessions = day.sessions || [];
+  const match = matchSession(record?.session, sessions);
+  const daily = matchedOnly ? [] : numbers(day);
+  const entries = uniqueSessions(matchedOnly ? [] : sessions, match);
+  if (!daily.length && !entries.length) return null;
+  return h('section', { class: 'activity-card' },
+    h('div', { class: 'health-title' }, 'Health Connect', h('small', {}, 'Synced ' + new Date(snapshot.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))),
+    daily.length ? h('div', { class: 'health-grid' }, daily) : null,
+    entries.map(s => {
+      const name = ({ 8: 'Cycling', 9: 'Indoor cycling', 56: 'Run', 57: 'Treadmill', 70: 'Strength training', 79: 'Walk', 81: 'Weightlifting' })[s.type] || 'Workout';
+      return h('div', { class: 'health-session' },
+        h('b', {}, s === match ? 'Matched workout' : name, ' · ', minutes((s.end - s.start) / 60000)),
+        h('small', {}, new Date(s.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          s.source === 'com.sec.android.app.shealth' ? ' · Samsung Health' : ' · Health Connect'),
+        h('div', { class: 'health-grid' }, numbers(s)));
+    }),
+    entries.length && daily.length ? h('small', {}, 'Workouts are included in daily totals.') : null);
 }

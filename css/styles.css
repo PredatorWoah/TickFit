@@ -1235,3 +1235,38 @@ body.has-wkbar .toast { bottom: calc(var(--nav-h) + var(--nav-lift) + 88px + var
 .pick-ai-row .btn { flex: none; min-height: 46px; }
 .pick-ai-bar .hint { margin: 0; }
 .pick-ai-bar .pick-suggest { align-self: flex-start; margin: 0; }
+
+/* Shared activity surfaces, including the local-only Android reader. */
+.health-option,.health-title,.health-actions {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.health-option {min-height:52px;border-bottom:1px solid var(--line);font-weight:600}
+.health-option input {appearance:none;flex:none;width:46px;height:28px;border-radius:18px;background:var(--surface-3);border:1px solid var(--muted);margin:0;padding:3px;transition:background .18s}
+.health-option input:before {content:"";display:block;width:20px;height:20px;border-radius:50%;background:var(--text);transition:transform .18s var(--ease)}
+.health-option input:checked {background:var(--accent);border-color:var(--accent)}
+.health-option input:checked:before {transform:translateX(18px);background:var(--accent-ink)}
+.health-settings .hint {margin:12px 0}
+.health-actions {margin-top:8px}
+.health-actions .btn {flex:1}
+.activity-card {border:1px solid var(--line);border-radius:22px;padding:16px;margin:16px 0;background:linear-gradient(120deg,color-mix(in srgb,var(--water) 10%,var(--surface)),var(--surface))}
+.health-title {font-weight:800;flex-wrap:wrap}
+.activity-card small {display:block;font:500 12px/1.5 var(--font-body,system-ui);color:var(--muted)}
+.health-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:12px 8px;margin:12px 0 4px}
+.health-grid:empty {display:none}
+.health-grid strong {font:800 26px/1.15 var(--font-num);font-variant-numeric:tabular-nums}
+.health-session {margin:12px 0;padding-top:12px;border-top:1px solid var(--line)}
+.health-session b {color:var(--accent-text)}
+:root .welcome {isolation:isolate;position:relative;text-align:left;border-radius:28px;padding:24px;overflow:hidden;background:linear-gradient(125deg,var(--surface),var(--surface-2));border:1px solid var(--line)}
+:root .welcome::after {content:"";position:absolute;inset:-45% -30% 4% 52%;border-radius:44%;z-index:-1;transform:rotate(36deg);background:repeating-radial-gradient(ellipse at center,transparent 0 9px,var(--accent) 10px 12px);opacity:.55;mask-image:linear-gradient(120deg,#000 30%,transparent 80%)}
+:root .welcome h1 {font-size:64px;line-height:1;letter-spacing:-.025em;margin:0}
+:root .welcome p {margin:12px 0 0;max-width:26ch;color:var(--text)}
+:root .welcome-logo {width:48px;height:48px;border-radius:14px}
+:root .welcome-q {margin:28px 4px 12px}
+.welcome ~ .options .option:first-child {background:color-mix(in srgb,var(--accent) 10%,var(--surface));border:1px solid color-mix(in srgb,var(--accent) 45%,transparent)}
+:root #nav {background:color-mix(in srgb,var(--surface) 94%,transparent);backdrop-filter:blur(18px);box-shadow:0 12px 32px #0003}
+:root :is(.btn,.option,.tab,.ar-player,.set-row-btn,.chip,.ex-head) {touch-action:manipulation}
+:root :focus-visible {outline:3px solid var(--accent-text);outline-offset:2px}
+:root :is(.set-row-btn,.ex-head,.option) {min-height:52px}
+:root :is(.sheet,.card,.home-card,.ex,.bn-tile) {box-shadow:0 4px 16px #00000009}
+:root .set-row-btn:active {background:var(--surface-2)}
+:root .dk-card {border-radius:28px}
+:root .bn-grid {gap:12px}
+@media(prefers-reduced-motion:reduce) { .health-option input,.health-option input:before {transition:none} }

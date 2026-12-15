@@ -4,7 +4,7 @@ import { readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
 let fail = 0;
-for (const dir of ['android-app/scripts', 'scripts']) {
+for (const dir of ['android-app/scripts', 'scripts', 'js', 'stride/app/src/main/assets']) {
   let files = [];
   try {
     files = readdirSync(dir).filter((f) => /\.(m?js)$/.test(f));

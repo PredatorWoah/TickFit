@@ -139,7 +139,7 @@ export function renderWelcome(root, actions) {
   const option = (iconName, title, text, onclick) =>
     h('button', { class: 'option big', type: 'button', onclick: choose(onclick) }, h('span', { class: 'option-icon' }, icon(iconName, 28)), h('span', { class: 'option-text' }, h('b', {}, title), h('span', {}, text)), icon('chevron-right', 20));
   root.append(
-    h('div', { class: 'welcome' }, h('img', { class: 'welcome-logo', src: 'icons/icon.svg', alt: '', width: 72, height: 72 }), h('h1', {}, 'Welcome to TickFit'), h('p', {}, 'Your gym and meal checklist. Free, private and it works offline. Everything stays on this phone.')),
+    h('div', { class: 'welcome' }, h('img', { class: 'welcome-logo', src: 'icons/icon.svg', alt: '', width: 72, height: 72 }), h('h1', {}, 'TickFit'), h('p', {}, 'Your training, meals and progress in one place. Private and offline.')),
     h('h2', { class: 'welcome-q' }, 'How do you want to start?'),
     h(
       'div',

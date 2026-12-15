@@ -145,3 +145,28 @@
 /* photos: the date like a scoreboard caption */
 :root[data-style='arena'] .ph-mark b { text-transform: uppercase; font-size: 24px; font-family: var(--font-display); font-weight: 900; }
 :root[data-style='arena'] .ph-side .ph-mark b { font-size: 17px; }
+
+/* Matchday progress. The percentage is also text for assistive technology. */
+:root[data-style=arena][data-theme=dark] {--surface:#131c2b;--surface-2:#1b273a;--accent:#ffca55;--accent-text:#ffce64;--muted:#abb8cd;--text:#f6f8fe}
+:root[data-style=arena] body {font-family:Figtree,system-ui,sans-serif}
+:root[data-style=arena] .date-main {font-size:46px}
+:root[data-style=arena] .chip {border-radius:16px;border-color:transparent}
+.ar-score {border-radius:24px;padding:18px 16px;background:linear-gradient(125deg,color-mix(in srgb,var(--accent) 9%,var(--surface)),var(--surface) 64%)}
+.ar-teams {grid-template-columns:auto 1fr;gap:18px;align-items:center}
+.ar-meter {width:clamp(92px,28vw,132px);aspect-ratio:1;border-radius:50%;padding:9px;background:conic-gradient(var(--accent) var(--done,0%),var(--surface-3) 0)}
+.ar-meter>div {height:100%;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:var(--surface)}
+.ar-meter .ar-big {font-size:clamp(36px,11vw,56px)}
+.ar-meter small {font:600 9px var(--font-mono);letter-spacing:.07em;color:var(--muted)}
+.ar-big.percent:after {content:"%";font-size:.6em}
+.ar-info {min-width:0}
+.ar-score .day-title {margin:0;min-height:44px;line-height:1.1;font-size:25px}
+.ar-line {background:none;padding:0;margin:6px 0;line-height:1.4;font-family:inherit;font-size:14px}
+.ar-baseline,.ar-baseline .ar-big {font:600 13px Figtree,system-ui;color:var(--muted)}
+.ar-q:nth-child(2) .ar-q-bar i {background:#56cba5}
+.ar-q:nth-child(3) .ar-q-bar i {background:var(--water)}
+.ar-q:nth-child(4) .ar-q-bar i {background:#69b8fa}
+.ar-lineup-host .ar-kick {margin:2px 0 12px}
+:root[data-style=arena] .btn.primary.big {border-radius:18px;min-height:56px}
+:root[data-style=arena] .ar-player {min-height:56px}
+.ar-player:active {background:var(--surface-2);border-radius:14px}
+@media(max-width:360px){.ar-teams {gap:12px}.ar-score {padding:12px}.ar-quarters.n4 {grid-template-columns:repeat(2,1fr)}}

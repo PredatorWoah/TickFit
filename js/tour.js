@@ -26,7 +26,7 @@ const STEPS = {
   arena: [
     { sel: '.ar-kicker', title: 'Matchday', text: 'MATCHDAY counts the days since your plan started. The flame is your streak: days in a row you ticked at least half of.' },
     ...COMMON_TOP,
-    { sel: '.ar-teams', title: 'The scoreboard', text: "Every day is a match against the same day last week. Left is you today, right is last week, both in percent of the day's ticks (exercises, meals, water, supplements). Beat last week to win the day." },
+    { sel: '.ar-teams', title: 'The scoreboard', text: "Every day is a match against the same day last week. The ring shows how much of the day you have completed. Your previous score appears beside it. Beat last week to win the day." },
     { sel: '.ar-line', title: 'The match line', text: 'Leading, level or behind, and how many plays are left. A play is one thing still to tick. The red dot blinks while today is still in play.' },
     { sel: '.ar-score .day-title', title: 'Plan day', text: "The day of your plan you're on. Tap it to jump to any other day of the plan." },
     { sel: '.ar-quarters', title: 'The quarters', text: 'Q1 Train: sets done of planned. Q2 Eat: calories eaten of the target. Q3 Water: litres drunk. Q4 Move: steps, when steps are on. Each bar fills as you go.' },

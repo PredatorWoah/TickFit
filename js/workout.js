@@ -1,3 +1,4 @@
+import { activityCard, matchedWorkout } from './steps.js';
 // workout.js
 // The Workout screen ("workout mode"). Everything happens on this one screen, with no pop-ups:
 //   * Start workout starts a clock (it also starts by itself when you tick your first set).
@@ -160,8 +161,10 @@ export function renderWorkout(root, plan, date, goto, openStride = null) {
       if (done.some((x) => isRecord(x, before))) records++;
     }
     best.sort((a, b) => b.w - a.w);
-    const minutes = burn.adjustedMinutes ? burn.minutes : Math.round(workoutMs(rec) / 60000);
-    const lines = cardLines({ label: day.label, dateText: localDate(fromStr(date), { weekday: 'long', day: 'numeric', month: 'long' }, LOCALE), minutes, s, kcal: burn.kcal, best, records });
+    const match = matchedWorkout(date, rec);
+    const minutes = burn.adjustedMinutes ? burn.minutes : Math.round((match ? match.end - match.start : workoutMs(rec)) / 60000);
+    const kcal = burn.adjustedKcal ? burn.kcal : Math.round(match?.active ?? match?.total ?? burn.kcal);
+    const lines = cardLines({ label: day.label, dateText: localDate(fromStr(date), { weekday: 'long', day: 'numeric', month: 'long' }, LOCALE), minutes, s, kcal, best, records });
     try {
       const blob = await drawCard(lines, lookOf());
       const how = await shareImage(blob, `tickfit-workout-${date}.png`, 'My workout');
@@ -174,6 +177,8 @@ export function renderWorkout(root, plan, date, goto, openStride = null) {
   function openSummary() {
     const s = workoutSummary(day, ctx.rec());
     const burn = exerciseBurn(day, ctx.rec(), bodyWeightKg(getState().settings, getState().bodyLog, todayStr()), burnFactor(getState().settings));
+    const match = matchedWorkout(date, ctx.rec());
+    const watchCalories = !burn.adjustedKcal && Number.isFinite(match?.active ?? match?.total);
     openSheet({
       title: 'Workout complete',
       onClose: askToSaveProgress,
@@ -182,9 +187,10 @@ export function renderWorkout(root, plan, date, goto, openStride = null) {
         body.append(
           ...[
             h('p', { class: 'sheet-target' }, `${day.label} · ${localDate(fromStr(date), { weekday: 'long', day: 'numeric', month: 'long' }, LOCALE)}`),
-            h('div', { class: 'stats' }, stat(burn.adjustedMinutes ? `${burn.minutes} min` : formatDuration(workoutMs(ctx.rec())), 'time'), stat(`${s.setsDone}/${s.setsTotal}`, 'sets'), stat(s.volumeKg ? s.volumeKg.toLocaleString() : '–', s.volumeKg ? 'kg lifted' : 'lifted')),
-            burn.kcal > 0 && h('div', { class: 'burn-total' }, h('b', {}, `${burn.adjustedKcal ? '' : '~'}${burn.kcal} kcal`), burn.adjustedKcal ? ' burnt (your number)' : ' burnt (estimate)', burn.cardioKcal > 0 && h('span', {}, ` · cardio ${burn.cardioMinutes} min, ~${burn.cardioKcal} kcal`)),
-            burn.items.length > 0 && h('ul', { class: 'burn-list' }, burn.items.map((i) => h('li', {}, h('span', {}, i.name), h('span', {}, `~${i.kcal} kcal`)))),
+            h('div', { class: 'stats' }, stat(burn.adjustedMinutes ? `${burn.minutes} min` : formatDuration(match ? match.end - match.start : workoutMs(ctx.rec())), 'time'), stat(`${s.setsDone}/${s.setsTotal}`, 'sets'), stat(s.volumeKg ? s.volumeKg.toLocaleString() : '–', s.volumeKg ? 'kg lifted' : 'lifted')),
+            activityCard(date, ctx.rec(), true),
+            !watchCalories && burn.kcal > 0 && h('div', { class: 'burn-total' }, h('b', {}, `${burn.adjustedKcal ? '' : '~'}${burn.kcal} kcal`), burn.adjustedKcal ? ' burnt (your number)' : ' burnt (estimate)', burn.cardioKcal > 0 && h('span', {}, ` · cardio ${burn.cardioMinutes} min, ~${burn.cardioKcal} kcal`)),
+            !watchCalories && burn.items.length > 0 && h('ul', { class: 'burn-list' }, burn.items.map((i) => h('li', {}, h('span', {}, i.name), h('span', {}, `~${i.kcal} kcal`)))),
             s.exercisesDone < s.exercisesTotal && h('p', { class: 'hint' }, `${s.exercisesTotal - s.exercisesDone} exercise${s.exercisesTotal - s.exercisesDone === 1 ? '' : 's'} not finished. You can still tick them off later.`),
             h('button', { class: 'btn wide', type: 'button', onclick: () => shareWorkout(s, burn) }, icon('upload', 18), 'Share this workout'),
             h('button', { class: 'btn small wide', type: 'button', onclick: () => { skipPrompt = true; close(); setTimeout(() => openAdjustSheet({ plan, date, onDone: () => ctx.goto(date) }), 380); } }, icon('edit', 18), 'Edit time and calories'),
@@ -206,7 +212,9 @@ export function renderWorkout(root, plan, date, goto, openStride = null) {
       // Nothing here: the floating bar at the bottom shows the clock and the Finish button.
     } else {
       const s = workoutSummary(day, ctx.rec());
-      const clock = h('b', {}, formatDuration(workoutMs(ctx.rec())));
+      const match = matchedWorkout(date, ctx.rec());
+      const duration = match && !ctx.rec().manual?.minutes ? match.end - match.start : workoutMs(ctx.rec());
+      const clock = h('b', {}, formatDuration(duration));
       stateArea.append(
         h(
           'div',
@@ -216,6 +224,8 @@ export function renderWorkout(root, plan, date, goto, openStride = null) {
           h('div', { class: 'done-actions' }, h('button', { class: 'btn ghost small', type: 'button', onclick: () => openAdjustSheet({ plan, date, onDone: () => ctx.goto(date) }) }, 'Edit'), h('button', { class: 'btn ghost small', type: 'button', onclick: () => ctx.change((r) => reopenSession(r)) }, 'Reopen'))
         )
       );
+      const card = activityCard(date, ctx.rec(), true);
+      if (card) stateArea.append(card);
     }
     tick();
   }

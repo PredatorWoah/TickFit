@@ -38,7 +38,7 @@ const LOOKS = {
   stride: { name: 'Stride', about: 'Deep navy & lime', bg: '#0a0e18', light: false },
   bento: { name: 'Bento', about: 'Warm light pastel', bg: '#f4f4f0', light: true },
 };
-let look = LOOKS[readPref(lookStore)] ? readPref(lookStore) : 'arena';
+let look = LOOKS[readPref(lookStore)] ? readPref(lookStore) : 'stride';
 const applyLook = (next) => {
   look = LOOKS[next] ? next : 'arena';
   document.documentElement.setAttribute('data-look', look);
@@ -451,6 +451,7 @@ function groupedExercises(items, row, openGroups=[]) {
   }).join('');
 }
 function go(next) {
+  screen.classList.toggle('arrive', tab!==next);
   tab=next;
   render();
   window.scrollTo(0,0);
@@ -490,15 +491,16 @@ function renderToday() {
   screen.innerHTML='<section class="hero"><div class="eyebrow">Today · '+esc(labelDate(day.date))+'</div>'+
     '<h1>'+esc(day.workout.length?shortName(day.label):'Rest day')+'</h1><p>'+
     (day.workout.length?esc(quantity(day.workout.length,'exercise'))+' · '+esc(day.minutes || state.config.minutes)+' min':'Nothing planned. Recover, walk, sleep well.')+'</p>'+
-    '<div class="actions">'+button('editToday','Choose exercises',true)+button('openCoach','AI coach')+button('openChat','Ask Gemini')+'</div>'+
-    '<div class="quick-chips">'+QUICK_SPLITS.map((p,i)=>'<button type="button" class="chip-btn" data-qgen="'+i+'">⚡ '+esc(p.label)+'</button>').join('')+'</div>'+
+    '<div class="actions today-actions">'+button('editToday','Choose exercises',true)+button('sendToday','Send to TickFit')+'</div></section>'+
+    '<section class="presets"><h2>Quick workouts</h2>'+
+    '<div class="quick-chips">'+QUICK_SPLITS.map((p,i)=>'<button type="button" class="chip-btn" data-qgen="'+i+'">'+esc(p.label)+'</button>').join('')+'</div>'+
     '</section>'+
-    '<section class="card"><h2>AI quick-add</h2>'+aiFinderBar('e.g. "upper chest with dumbbells" or "easy on knees"')+'</section>'+
+    '<details class="card coach-tools"><summary>Coach and AI quick-add</summary><div class="actions">'+button('openCoach','AI coach')+button('openChat','Ask Gemini')+'</div>'+aiFinderBar('e.g. "upper chest with dumbbells" or "easy on knees"')+'</details>'+
     '<section class="card"><div class="section-heading"><h2>Today’s workout</h2><span class="count">'+
     (custom?'Custom workout':scheduled?'Week plan':'Suggested')+'</span></div>'+
     (tip?'<p class="tip">'+esc(tip)+'</p>':'')+
     (day.workout.length?groupedExercises(day.workout,item=>exerciseCard(item,tip),groupOrder):'<p>No exercises planned for today.</p>')+
-    '<div class="actions">'+button('sendToday','Send to TickFit',true)+button('exportDay','Save JSON')+(custom?button('reset','Follow week plan'):'')+'</div></section>';
+    '<div class="actions">'+button('exportDay','Save JSON')+(custom?button('reset','Follow week plan'):'')+'</div></section>';
   document.querySelector('#editToday').onclick=()=>{draft=null;findNote='';go('editor');};
   document.querySelector('#openChat').onclick=()=>{draft=null;go('chat');};
   document.querySelector('#openCoach').onclick=()=>{draft=null;go('coach');};
@@ -739,6 +741,8 @@ function renderWeek() {
   const effective=days.map(day=>state.override?.date===day.date?state.override:day);
   const now=dateKey();
   screen.innerHTML='<section class="hero"><div class="eyebrow">7-DAY PLAN</div><h1>Your week</h1><p>'+esc(labelDate(days[0].date))+' to '+esc(labelDate(days.at(-1).date))+'</p></section>'+
+    '<div class="week-jump">'+effective.map((day,i)=>'<button data-jump="'+i+'" aria-label="'+esc(labelDate(day.date)+' '+day.label)+'" class="'+(day.date===now?'current':'')+'">'+
+      new Date(day.date+'T12:00:00').toLocaleDateString(undefined,{weekday:'narrow'})+'<b>'+Number(day.date.slice(-2))+'</b><i class="'+(day.workout.length?'train':'')+'"></i></button>').join('')+'</div>'+
     '<div class="actions">'+button('build','Generate from today',true)+button('sendWeek','Send week to TickFit')+button('exportWeek','Save JSON')+'</div>'+
     weekVolumeCard(effective)+
     effective.map(day=>{
@@ -750,6 +754,12 @@ function renderWeek() {
         return (past?'':'<label class="check"><input class="weekPick" type="checkbox" value="'+esc(id)+'"'+(weekExclusions.has(id)?'':' checked')+'>Include '+esc(item.exercise)+'</label>')+exerciseCard(item,tip);
       }).join(''):'<p>Rest day</p>')+'</details>';
     }).join('');
+  document.querySelectorAll('[data-jump]').forEach(b=>b.onclick=()=>{
+    const day=screen.querySelectorAll('details.day')[Number(b.dataset.jump)];
+    day.open=true;
+    day.querySelector('summary').focus({preventScroll:true});
+    day.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  });
   document.querySelector('#build').onclick=()=>{state.plan=makeWeek();weekExclusions.clear();draft=null;save();render();showNotice('Week plan saved.');};
   document.querySelectorAll('.weekPick').forEach(input=>{input.onchange=()=>{
     if(input.checked)weekExclusions.delete(input.value);else weekExclusions.add(input.value);

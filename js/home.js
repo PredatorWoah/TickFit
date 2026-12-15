@@ -14,7 +14,7 @@ import { dayStats, mealTotals, mealNumbers, currentStreak, pctFor, lastPerforman
 import { sessionState, sessionMs, workoutMs, startSession, workoutSummary, estimateMinutes, formatDuration } from './logging.js';
 import { suggestNext } from './gym.js';
 import { weightTile } from './weightui.js';
-import { stepsOn, stepsFor, stepsText } from './steps.js';
+import { activityCard, stepsOn, stepsFor, stepsText } from './steps.js';
 import { addDays, diffDays, fromStr, localDate } from './dates.js';
 import { haptic } from './platform.js';
 import { lookOf } from './theme.js';
@@ -36,6 +36,9 @@ export function renderHome(root, plan, date, goto, actions) {
   if (look === 'deck') deckHome(root, ctx, actions);
   else if (look === 'bento') bentoHome(root, ctx, actions);
   else arenaHome(root, ctx, actions);
+
+  const activity = activityCard(date, ctx.rec());
+  if (activity) (root.querySelector('.ar-lineup-host, .dk-actions, .bn-grid') || root.firstElementChild).after(activity);
 
   // ----- in every look: body weight (a tile that opens the log sheet) and your own notes -----
   if (look !== 'bento') {
@@ -152,9 +155,11 @@ function arenaHome(root, ctx, actions) {
     h(
       'section',
       { class: 'ar-score', 'aria-label': 'Scoreboard' },
-      h('div', { class: 'ar-teams' }, h('div', { class: 'ar-team' }, h('small', {}, date === ctx.today ? 'YOU TODAY' : 'YOU'), you), h('span', { class: 'ar-vs', 'aria-hidden': 'true' }, 'VS'), h('div', { class: 'ar-team right' }, h('small', {}, `LAST ${lastName}`), them)),
-      h('div', { class: 'ar-line' }, lineDot, line),
-      dayButton(ctx)
+      h('div', { class: 'ar-teams' },
+        h('div', { class: 'ar-meter' }, h('div', {}, you, h('small', {}, 'COMPLETE'))),
+        h('div', { class: 'ar-info' }, dayButton(ctx),
+          h('div', { class: 'ar-line' }, lineDot, line),
+          h('div', { class: 'ar-baseline' }, 'Last ' + lastName[0] + lastName.slice(1).toLowerCase() + ' · ', them)))
     )
   );
 
@@ -165,9 +170,9 @@ function arenaHome(root, ctx, actions) {
     const fill = h('i', {});
     return { el: h('div', { class: 'ar-q' }, h('small', {}, name), h('div', { class: 'ar-q-num' }, val, of), h('div', { class: 'ar-q-bar', 'aria-hidden': 'true' }, fill)), val, of, fill };
   };
-  const qs = [quarter('Q1 TRAIN'), quarter('Q2 EAT'), quarter('Q3 WATER')];
+  const qs = [quarter('SETS'), quarter('MEALS'), quarter('WATER')];
   const moveOn = stepsOn() && stepsFor(date) !== null;
-  if (moveOn) qs.push(quarter('Q4 MOVE'));
+  if (moveOn) qs.push(quarter('STEPS'));
   root.append(h('div', { class: `ar-quarters n${qs.length}` }, qs.map((q) => q.el)));
 
   // ----- replay: what last time says about today -----
@@ -204,6 +209,7 @@ function arenaHome(root, ctx, actions) {
       h('button', { class: 'btn primary wide big ar-kick' + (a.live ? ' split' : ''), type: 'button', onclick: a.go, 'aria-label': a.label }, icon(a.state === 'finished' ? 'check' : 'play', 22), h('span', {}, a.state === 'finished' ? (a.early ? 'Ended early · view' : 'Full time · view') : a.label === 'Start workout' ? 'Kick off' : 'Back in the game'), a.live && h('span', { class: 'cta-chip', 'aria-hidden': 'true' }, a.live)),
       pickButton(ctx, 'workout')
     );
+    lineup.prepend(lineup.querySelector('.ar-kick'));
   };
   drawLineup();
   ctx.refreshers.push(drawLineup);
@@ -218,6 +224,9 @@ function arenaHome(root, ctx, actions) {
     const s = dayStats(day, rec);
     const mine = s.total ? s.pct : null;
     const theirs = pctFor(plan, ctx.records(), lastDate);
+    you.closest('.ar-meter').style.setProperty('--done', (mine || 0) + '%');
+    you.classList.toggle('percent', mine !== null);
+    them.classList.toggle('percent', theirs !== null);
     countTo(you, mine === null ? '–' : String(mine));
     countTo(them, theirs === null ? '–' : String(theirs));
     const left = s.total - s.done;
@@ -243,6 +252,7 @@ function arenaHome(root, ctx, actions) {
       setQ(qs[0], String(w.setsDone), `/${w.setsTotal}`, w.setsTotal ? (w.setsDone / w.setsTotal) * 100 : 0);
     } else setQ(qs[0], 'REST', '', 0);
     const t = mealTotals(day, rec);
+    qs[1].el.firstChild.textContent = t.calories ? 'KCAL' : 'MEALS';
     if (t.calories) setQ(qs[1], short(t.caloriesEaten ?? 0), `/${short(t.calories)}`, ((t.caloriesEaten ?? 0) / t.calories) * 100);
     else if (day.meals.length) {
       const eaten = day.meals.filter((m) => rec.ticks[m.id]).length;

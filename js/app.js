@@ -210,7 +210,10 @@ function draw() {
     else return show('plans');
   } else {
     renderHome(root, plan, view.date, gotoDate, actions);
-    root.prepend(skipRow(plan, view.date, draw));
+    const skip = skipRow(plan, view.date, draw);
+    const heading = root.querySelector('.home-head .head-row');
+    if (heading) heading.insertBefore(skip, heading.lastElementChild);
+    else root.prepend(skip);
     showBackupNudge();
     showUpdateNudge();
   }
@@ -349,7 +352,7 @@ function start() {
   setTimeout(autoBackup, 2500);
   startRestAlerts(); // Android app: rest timer alerts with the screen off
   setTimeout(startReminders, 1500); // Android app: workout, water and meal reminders (rescheduled when you leave)
-  setTimeout(() => startSteps(() => (view.screen === 'today' || view.screen === 'more') && draw()), 1200); // Android app: steps from Health Connect
+  setTimeout(() => startSteps(() => (view.screen === 'today' || view.screen === 'more' || (view.screen === 'workout' && root.querySelector('.done-card'))) && !document.activeElement?.matches('input,textarea,select') && draw()), 1200); // Android app: steps from Health Connect
   // Android app: a new version, at most one look a day (More > App version), shown as a note on Today
   if (isNative()) {
     initUpdater(); // a found update survives a restart; an installed one is tidied away

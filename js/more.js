@@ -22,7 +22,7 @@ import { canUpdateInApp, checkForUpdate, pendingUpdate } from './updater.js';
 import { burnFactor } from './burn.js';
 import { describeBackupAge } from './safety.js';
 import { reminderSettings, setReminder, prepareReminders, scheduleReminders } from './reminders.js';
-import { stepsOn, stepsFor, stepsText, connectSteps, stopSteps } from './steps.js';
+import { healthOn, healthSettings } from './steps.js';
 import { dailyCsv, setsCsv } from './csv.js';
 import { shareImage } from './shareimg.js';
 
@@ -152,37 +152,6 @@ export function renderMore(root, actions) {
             [1, 2, 3, 4].map((n) => h('option', { value: n, selected: Number(r.water.every) === n }, `every ${n} h`))
           )
         )
-    );
-  }
-
-  // ----- steps from Health Connect (Android app, steps.js) -----
-  function stepsCard() {
-    if (!isNative()) return null;
-    const on = stepsOn();
-    const today = stepsFor(todayStr());
-    return h(
-      'section',
-      { class: 'card' },
-      h('h2', {}, 'Steps'),
-      on
-        ? row('Today', today === null ? 'Not read yet' : `${stepsText(today)} steps`, 'good-text')
-        : h('p', { class: 'hint' }, 'Show your daily steps from Health Connect, where Google Fit, Samsung Health and most watches keep them. TickFit only reads step counts, and they stay on this phone.'),
-      on
-        ? h('button', { class: 'btn wide', type: 'button', onclick: () => { stopSteps(); again(); } }, 'Stop showing steps')
-        : h(
-            'button',
-            {
-              class: 'btn wide',
-              type: 'button',
-              onclick: async (e) => {
-                e.currentTarget.disabled = true;
-                const res = await connectSteps();
-                toast(res.message);
-                again();
-              },
-            },
-            'Connect Health Connect'
-          )
     );
   }
 
@@ -400,12 +369,7 @@ export function renderMore(root, actions) {
       return card;
     });
 
-  const openStepsSheet = () =>
-    openSettingSheet('Steps', () => {
-      const card = stepsCard();
-      if (card) card.classList.add('in-sheet');
-      return card;
-    });
+  const openStepsSheet = () => openSettingSheet('Health & watch sync', healthSettings);
 
   const openVersionSheet = () =>
     openSettingSheet('App version', () => {
@@ -456,7 +420,7 @@ export function renderMore(root, actions) {
       groupCard('Smart & device', [
         settingRow('sparkle', 'AI helpers', aiOn ? 'On' : 'Off', openAiSheet, aiOn ? 'good-text' : ''),
         isNative() && settingRow('bell', 'Reminders', remCount ? `${remCount} on` : 'Off', openRemindersSheet, remCount ? 'good-text' : ''),
-        isNative() && settingRow('steps', 'Steps (Health Connect)', stepsOn() ? (stepsFor(todayStr()) !== null ? stepsText(stepsFor(todayStr())) : 'On') : 'Off', openStepsSheet, stepsOn() ? 'good-text' : ''),
+        isNative() && settingRow('steps', 'Health & watch sync', healthOn() ? 'On' : 'Off', openStepsSheet, healthOn() ? 'good-text' : ''),
       ]),
       groupCard('App & privacy', [
         !installed && settingRow('upload', 'Get the app', 'Install', () => openSettingSheet('Get the app', getAppContent)),

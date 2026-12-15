@@ -1,6 +1,6 @@
 // Tweaks the Android project that `npx cap add android` generated:
 //   * version number and version code
-//   * Health Connect: Android 8.0+, and only the permission to read steps
+//   * Health Connect: Android 8.0+, optional read-only activity data
 //   * the vibrate permission (the rest timer buzzes)
 //   * updates from inside the app: the permission to hand a downloaded update to Android's installer
 //   * TickFit's launcher icon (normal, round and adaptive) and a dark launch screen
@@ -44,18 +44,27 @@ edit(gradle, /versionName\s+"[^"]*"/, `versionName "${versionName}"`, 'set versi
 // ----- permissions
 edit(manifest, '<uses-permission android:name="android.permission.INTERNET" />', '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <!-- the daily automatic backup into Documents/TickFit: only Android 10 and older need these -->\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n    <!-- the rest timer alert has to fire on the second, also with the screen off (granted by itself on Android 13+) -->\n    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />\n    <!-- the progress photo camera inside the app (only used while you take a photo) -->\n    <uses-permission android:name="android.permission.CAMERA" />\n    <!-- updating from inside the app: Android still shows its own install screen and asks once to allow it -->\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />', 'add the vibrate permission');
 
-// ----- steps from Health Connect (the Health plugin, see js/steps.js)
+// ----- read-only Health Connect (the Health plugin, see js/steps.js)
 // Health Connect needs Android 8.0 or newer, so the app does too.
 edit(resolve(here, '..', 'android', 'variables.gradle'), /minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 26', 'set minSdkVersion 26 for Health Connect');
-// The plugin asks for dozens of health permissions (heart rate, sleep, writing data...). TickFit only reads
-// step counts, so every other one is taken out of the app again. The list comes from the plugin itself, so a
-// plugin update can never slip a new permission in.
+// Explicit allowlist. Strip all other plugin permissions, including all writes.
+const healthReads = 'STEPS EXERCISE ACTIVE_CALORIES_BURNED TOTAL_CALORIES_BURNED HEART_RATE DISTANCE SLEEP WEIGHT BODY_FAT HEALTH_DATA_IN_BACKGROUND'.split(' ').map(name => 'android.permission.health.READ_' + name);
+edit(resolve(here, '..', 'android', 'build.gradle'), '    dependencies {', `    dependencies {
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'`, 'add Kotlin');
+edit(gradle, "apply plugin: 'com.android.application'", `apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+android { kotlinOptions { jvmTarget = '21' } }
+dependencies {
+    implementation 'androidx.health.connect:connect-client:1.1.0'
+    implementation 'androidx.work:work-runtime-ktx:2.10.2'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
+}`, 'enable Health Connect worker');
 const healthManifest = resolve(here, '..', 'node_modules', '@capgo', 'capacitor-health', 'android', 'src', 'main', 'AndroidManifest.xml');
 if (!existsSync(healthManifest)) throw new Error('The Health plugin is missing (npm ci?)');
-const unwanted = [...readFileSync(healthManifest, 'utf8').matchAll(/android\.permission\.health\.[A-Z_]+/g)].map((m) => m[0]).filter((p, i, all) => p !== 'android.permission.health.READ_STEPS' && all.indexOf(p) === i);
+const unwanted = [...readFileSync(healthManifest, 'utf8').matchAll(/android\.permission\.health\.[A-Z0-9_]+/g)].map((m) => m[0]).filter((p, i, all) => !healthReads.includes(p) && all.indexOf(p) === i);
 if (unwanted.length < 10) throw new Error('Unexpected Health plugin manifest');
 edit(manifest, '<manifest xmlns:android="http://schemas.android.com/apk/res/android"', '<manifest xmlns:android="http://schemas.android.com/apk/res/android"\n    xmlns:tools="http://schemas.android.com/tools"', 'add the tools namespace');
-edit(manifest, '<uses-permission android:name="android.permission.INTERNET" />', `<uses-permission android:name="android.permission.INTERNET" />\n    <!-- steps: TickFit reads step counts from Health Connect and nothing else -->\n    <uses-permission android:name="android.permission.health.READ_STEPS" />\n${unwanted.map((p) => `    <uses-permission android:name="${p}" tools:node="remove" />`).join('\n')}`, 'keep only the steps permission');
+edit(manifest, '<uses-permission android:name="android.permission.INTERNET" />', `<uses-permission android:name="android.permission.INTERNET" />\n${healthReads.map(p => `    <uses-permission android:name="${p}" />`).join('\n')}\n${unwanted.map((p) => `    <uses-permission android:name="${p}" tools:node="remove" />`).join('\n')}`, 'keep selected read permissions');
 // Health Connect's "Privacy policy" link in its permission screen
 edit(join(res, 'values', 'strings.xml'), '</resources>', '    <string name="health_connect_privacy_policy_url">https://github.com/PredatorWoah/TickFit/blob/main/PRIVACY.md</string>\n</resources>', 'add the privacy policy link for Health Connect');
 
@@ -69,6 +78,7 @@ edit(
 
     @Override
     protected void onCreate(android.os.Bundle savedInstanceState) {
+        registerPlugin(ActivitySync.class);
         registerPlugin(TickFitWidgetPlugin.class); // the home screen widgets' bridge (android-app/native)
         registerPlugin(TickFitUpdatePlugin.class); // updates from inside the app (android-app/native)
         registerPlugin(TickFitScreenPlugin.class); // keeps the screen on during the rest timer (android-app/native)
