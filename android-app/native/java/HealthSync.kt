@@ -72,6 +72,14 @@ private class Snapshot(val context: Context) {
         val now = Instant.now()
         val today = now.atZone(zone).toLocalDate()
         val days = JSONObject()
+        // Keep two months of already synced summaries. Permission changes purge old fields.
+        if (keys == selected) {
+            val history = saved.optJSONObject("days")
+            for (offset in 7L..61L) {
+                val date = today.minusDays(offset).toString()
+                history?.optJSONObject(date)?.let { days.put(date, it) }
+            }
+        }
         for (offset in 0L..6L) {
             val day = today.minusDays(offset)
             val start = day.atStartOfDay(zone).toInstant()
@@ -92,6 +100,9 @@ private class Snapshot(val context: Context) {
                     for (record in page.records) {
                         if (record.startTime < start || record.startTime >= end || record.endTime > now) continue
                         val details = metrics(keys, TimeRangeFilter.between(record.startTime, record.endTime), false)
+                        if ("HEART_RATE" in keys && details.has("avg")) {
+                            integratePulse(record, details)
+                        }
                         details.put("start", record.startTime.toEpochMilli())
                         details.put("end", record.endTime.toEpochMilli())
                         details.put("type", record.exerciseType)
@@ -105,6 +116,46 @@ private class Snapshot(val context: Context) {
             days.put(day.toString(), data)
         }
         return save(keys, days, now.toEpochMilli())
+    }
+
+    // Integrate neighbouring samples from one source only. Skip gaps over a minute.
+    // Store just the estimated count and observed duration, never raw heart-rate samples.
+    private suspend fun integratePulse(session: ExerciseSessionRecord, details: JSONObject) {
+        val range = TimeRangeFilter.between(session.startTime, session.endTime)
+        val samples = mutableMapOf<String, java.util.TreeMap<Long, Long>>()
+        var token: String? = null
+        do {
+            val page = client.readRecords(ReadRecordsRequest(HeartRateRecord::class, range, pageToken = token))
+            for (record in page.records) {
+                val series = samples.getOrPut(record.metadata.dataOrigin.packageName) { java.util.TreeMap() }
+                for (sample in record.samples) {
+                    if (sample.time >= session.startTime && sample.time <= session.endTime)
+                        series[sample.time.toEpochMilli()] = sample.beatsPerMinute
+                }
+            }
+            token = page.pageToken
+        } while (token != null)
+        var best = 0L
+        for (series in samples.values) {
+            var covered = 0L
+            var beats = 0.0
+            var lastTime = 0L
+            var lastRate = 0L
+            for ((time, rate) in series) {
+                val gap = time - lastTime
+                if (lastTime > 0 && gap in 1L..60000L) {
+                    covered += gap
+                    beats += (rate + lastRate) * gap / 120000.0
+                }
+                lastTime = time
+                lastRate = rate
+            }
+            if (covered > best) {
+                best = covered
+                details.put("observedMs", covered)
+                details.put("beats", beats)
+            }
+        }
     }
 
     private suspend fun metrics(keys: Set<String>, range: TimeRangeFilter, daily: Boolean): JSONObject {

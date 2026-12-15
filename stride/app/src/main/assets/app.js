@@ -50,6 +50,11 @@ const applyLook = (next) => {
   } catch {}
 };
 applyLook(look);
+const glassPref = 'stride-glass-v1';
+function applyGlass(value) {
+  document.documentElement.dataset.glass = ['soft','off'].includes(value) ? value : 'high';
+}
+applyGlass(readPref(glassPref));
 
 let key = readPref(geminiKeyStore).trim();
 const saveKey = next => {
@@ -483,15 +488,50 @@ function aiFinderBar(placeholder) {
     (findNote ? '<p class="filter-status">' + esc(findNote) + '</p>' : '');
 }
 
+function swapExercise(day,index) {
+  const original=day.workout[index];
+  const config={...state.config,mode:day.mode || state.config.mode,minutes:day.minutes || state.config.minutes};
+  const focus=original.focus || classify(original.exercise)[0];
+  const taken=new Set(day.workout.map(w=>norm(w.exercise)));
+  const list=choices(focus,config.mode,state.library).filter(w=>!taken.has(norm(w.exercise)));
+  if(!list.length) return showNotice('No unused alternatives for this muscle and equipment. Try Choose exercises.');
+  const dialog=document.createElement('dialog');
+  dialog.className='swap-panel';
+  dialog.setAttribute('aria-labelledby','swapTitle');
+  dialog.innerHTML='<h2 id="swapTitle">Replace '+esc(original.exercise)+'</h2><p>'+esc(categoryName(focus))+' · '+esc(modeLabel(config.mode))+'</p>'+
+    '<div class="swap-list">'+list.map((w,i)=>'<button data-replace="'+i+'">'+esc(w.exercise)+'<small>'+esc(EQUIPMENT[w.equipment])+'</small></button>').join('')+'</div><button class="close-swap">Cancel</button>';
+  dialog.querySelector('.close-swap').onclick=()=>dialog.close();
+  dialog.onclose=()=>dialog.remove();
+  dialog.querySelectorAll('[data-replace]').forEach(b=>b.onclick=()=>{
+    const pick=list[Number(b.dataset.replace)];
+    const replacement=session(day.date,focus,config,state.history,state.library,[norm(pick.exercise)]).workout[0];
+    if(!replacement || day.date!==dateKey()) {dialog.close(); render(); return;}
+    replacement.sets=original.sets;
+    const workout=day.workout.slice();
+    workout[index]=replacement;
+    state.override={...day,workout};
+    draft=null;
+    save();
+    dialog.close();
+    render();
+    showNotice('Replaced with '+replacement.exercise);
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 function renderToday() {
   const day=today();
   const custom=state.override?.date===day.date;
   const scheduled=state.plan.some(item=>item.date===day.date);
   const tip=sharedTip(day.workout);
-  screen.innerHTML='<section class="hero"><div class="eyebrow">Today · '+esc(labelDate(day.date))+'</div>'+
+  const days=Array.from({length:7},(_,i)=>offset(day.date,i));
+  screen.innerHTML='<div class="week-jump today-week">'+days.map((d,i)=>'<button class="'+(i?'':'current')+'" aria-label="'+esc(labelDate(d))+'" data-date="'+d+'">'+
+    new Date(d+'T12:00:00').toLocaleDateString(undefined,{weekday:'narrow'})+'<b>'+Number(d.slice(-2))+'</b></button>').join('')+'</div>'+
+    '<section class="hero"><div class="eyebrow">Today · '+esc(labelDate(day.date))+'</div>'+
     '<h1>'+esc(day.workout.length?shortName(day.label):'Rest day')+'</h1><p>'+
-    (day.workout.length?esc(quantity(day.workout.length,'exercise'))+' · '+esc(day.minutes || state.config.minutes)+' min':'Nothing planned. Recover, walk, sleep well.')+'</p>'+
-    '<div class="actions today-actions">'+button('editToday','Choose exercises',true)+button('sendToday','Send to TickFit')+'</div></section>'+
+    (day.workout.length?esc(quantity(day.workout.length,'exercise'))+' · '+day.workout.reduce((n,w)=>n+Number(w.sets||1),0)+' sets · '+esc(day.minutes || state.config.minutes)+' min':'Nothing planned. Recover, walk, sleep well.')+'</p>'+
+    '<div class="actions today-actions">'+button('sendToday','Send to TickFit',true)+button('editToday','Choose exercises')+'</div></section>'+
     '<section class="presets"><h2>Quick workouts</h2>'+
     '<div class="quick-chips">'+QUICK_SPLITS.map((p,i)=>'<button type="button" class="chip-btn" data-qgen="'+i+'">'+esc(p.label)+'</button>').join('')+'</div>'+
     '</section>'+
@@ -499,8 +539,15 @@ function renderToday() {
     '<section class="card"><div class="section-heading"><h2>Today’s workout</h2><span class="count">'+
     (custom?'Custom workout':scheduled?'Week plan':'Suggested')+'</span></div>'+
     (tip?'<p class="tip">'+esc(tip)+'</p>':'')+
-    (day.workout.length?groupedExercises(day.workout,item=>exerciseCard(item,tip),groupOrder):'<p>No exercises planned for today.</p>')+
+    (day.workout.length?day.workout.map((item,i)=>'<div class="swap-line">'+exerciseCard(item,tip)+'<button class="swap-btn" data-swap="'+i+'" aria-label="Swap '+esc(item.exercise)+'"><svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2" fill="none"><path d="M3 7h17l-4-4M21 17H4l4 4"/></svg></button></div>').join(''):'<p>No exercises planned for today.</p>')+
     '<div class="actions">'+button('exportDay','Save JSON')+(custom?button('reset','Follow week plan'):'')+'</div></section>';
+  screen.querySelectorAll('[data-swap]').forEach(b=>b.onclick=()=>swapExercise(day,Number(b.dataset.swap)));
+  screen.querySelectorAll('[data-date]').forEach(b=>b.onclick=()=>{
+    const selected=b.dataset.date;
+    go('week');
+    const jump=screen.querySelector('[data-week-date="'+selected+'"]');
+    if(jump)jump.click();else showNotice('This day is outside your saved week. Generate from today to include it.');
+  });
   document.querySelector('#editToday').onclick=()=>{draft=null;findNote='';go('editor');};
   document.querySelector('#openChat').onclick=()=>{draft=null;go('chat');};
   document.querySelector('#openCoach').onclick=()=>{draft=null;go('coach');};
@@ -733,7 +780,7 @@ function weekVolumeCard(days) {
   const max = Math.max(12, ...entries.map(([, n]) => n));
   return '<section class="card"><div class="section-heading"><h2>Weekly sets by muscle</h2><span class="count">' +
     entries.reduce((t, [, n]) => t + n, 0) + ' sets</span></div><div class="vol-bars">' +
-    entries.map(([m, n]) => '<div class="vol-row"><span>' + esc(m) + '</span><div class="vol-track"><i style="width:' + Math.min(100, Math.round((n / max) * 100)) + '%"></i></div><b>' + n + '</b></div>').join('') +
+    entries.map(([m, n]) => '<div class="vol-row"><span>' + esc(m) + '</span><div class="vol-track"><i data-width="' + Math.min(100, Math.round((n / max) * 100)) + '"></i></div><b>' + n + '</b></div>').join('') +
     '</div></section>';
 }
 function renderWeek() {
@@ -741,7 +788,7 @@ function renderWeek() {
   const effective=days.map(day=>state.override?.date===day.date?state.override:day);
   const now=dateKey();
   screen.innerHTML='<section class="hero"><div class="eyebrow">7-DAY PLAN</div><h1>Your week</h1><p>'+esc(labelDate(days[0].date))+' to '+esc(labelDate(days.at(-1).date))+'</p></section>'+
-    '<div class="week-jump">'+effective.map((day,i)=>'<button data-jump="'+i+'" aria-label="'+esc(labelDate(day.date)+' '+day.label)+'" class="'+(day.date===now?'current':'')+'">'+
+    '<div class="week-jump">'+effective.map((day,i)=>'<button data-week-date="'+esc(day.date)+'" data-jump="'+i+'" aria-label="'+esc(labelDate(day.date)+' '+day.label)+'" class="'+(day.date===now?'current':'')+'">'+
       new Date(day.date+'T12:00:00').toLocaleDateString(undefined,{weekday:'narrow'})+'<b>'+Number(day.date.slice(-2))+'</b><i class="'+(day.workout.length?'train':'')+'"></i></button>').join('')+'</div>'+
     '<div class="actions">'+button('build','Generate from today',true)+button('sendWeek','Send week to TickFit')+button('exportWeek','Save JSON')+'</div>'+
     weekVolumeCard(effective)+
@@ -754,6 +801,7 @@ function renderWeek() {
         return (past?'':'<label class="check"><input class="weekPick" type="checkbox" value="'+esc(id)+'"'+(weekExclusions.has(id)?'':' checked')+'>Include '+esc(item.exercise)+'</label>')+exerciseCard(item,tip);
       }).join(''):'<p>Rest day</p>')+'</details>';
     }).join('');
+  screen.querySelectorAll('.vol-track i').forEach(bar=>{bar.style.width=bar.dataset.width+'%';});
   document.querySelectorAll('[data-jump]').forEach(b=>b.onclick=()=>{
     const day=screen.querySelectorAll('details.day')[Number(b.dataset.jump)];
     day.open=true;
@@ -781,7 +829,10 @@ function renderSetup() {
   screen.innerHTML='<section class="hero"><div class="eyebrow">TRAINING PROFILE</div><h1>Setup</h1><p>Choose your look, baseline, TickFit sync, and Gemini model.</p></section>'+
     '<section class="card"><h2>Look</h2><div class="look-pick" role="group" aria-label="Look">'+
       Object.entries(LOOKS).map(([id, info]) => '<button type="button" class="look-opt look-' + id + '" data-look="' + id + '" aria-pressed="' + (look === id) + '"><b>' + esc(info.name) + '</b><small>' + esc(info.about) + '</small></button>').join('') +
-    '</div></section>'+
+    '</div><h3>Glass intensity</h3><div class="seg">'+['high','soft','off'].map(value =>
+      '<button data-glass-mode="'+value+'" aria-pressed="'+(document.documentElement.dataset.glass===value)+'">'+
+      (value==='off'?'Off':value==='high'?'High':'Soft')+'</button>').join('')+
+    '</div><label class="check"><input type="checkbox" id="opaque"'+(document.documentElement.dataset.glass==='off'?' checked':'')+'>Reduce transparency</label></section>'+
     '<section class="card"><div class="section-heading"><h2>Gemini AI</h2><span class="pill '+(key?'ok':'')+'" id="keyPill">'+(key?'Key saved ✓':'Not set')+'</span></div>'+
       '<p>Powers AI coach, AI quick-add, and Gemini chat. Stored privately in Android app preferences on this device.</p>'+
       '<label>API key<div class="key-row"><input id="key" type="'+(showKeyPlain?'text':'password')+'" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste Gemini API key (AIza...)" value="'+esc(key)+'"><button type="button" id="toggleKey" class="ghost">'+(showKeyPlain?'Hide':'Show')+'</button></div></label>'+
@@ -836,10 +887,20 @@ function renderSetup() {
   syncModelUI();
 
   const val=id=>document.querySelector('#'+id).value;
-  document.querySelectorAll('[data-look]').forEach(btn => {
+  const glassButtons=screen.querySelectorAll('[data-glass-mode]');
+  const opaque=screen.querySelector('#opaque');
+  function chooseGlass(value) {
+    writePref(glassPref,value);
+    applyGlass(value);
+    opaque.checked=value==='off';
+    glassButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.glassMode===value)));
+  }
+  opaque.onchange=()=>chooseGlass(opaque.checked?'off':'high');
+  glassButtons.forEach(b=>b.onclick=()=>chooseGlass(b.dataset.glassMode));
+  screen.querySelectorAll('[data-look]').forEach(btn => {
     btn.onclick = () => {
       applyLook(btn.dataset.look);
-      document.querySelectorAll('[data-look]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+      screen.querySelectorAll('[data-look]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
     };
   });
   document.querySelectorAll('[data-mchip]').forEach(btn => {
@@ -953,6 +1014,8 @@ document.addEventListener('click',event=>{
 });
 /** Android's back gesture: the editor and the chat go back to Today, other tabs go to Today. False = leave the app. */
 function strideBack() {
+  const dialog=document.querySelector('.swap-panel[open]');
+  if(dialog){dialog.close();return true;}
   if (tab==='today') return false;
   draft=null;
   go('today');
@@ -963,6 +1026,9 @@ function render() {
   document.querySelectorAll('nav button').forEach(item=>{
     if (item.dataset.tab===tab || (item.dataset.tab==='today' && ['editor','chat','coach'].includes(tab))) item.setAttribute('aria-current','page'); else item.removeAttribute('aria-current');
   });
+  const active=document.querySelector('nav [aria-current]');
+  const position=[...document.querySelectorAll('nav button')].indexOf(active);
+  document.querySelector('nav').style.setProperty('--position',Math.max(0,position)*100+'%');
   document.body.classList.toggle('editing-workout',tab==='editor');
   ({today:renderToday,editor:renderEditor,chat:renderChat,coach:renderCoach,week:renderWeek,library:renderLibrary,setup:renderSetup})[tab]();
 }

@@ -238,3 +238,19 @@ button,summary{touch-action:manipulation}
 .week-jump .current i{background:currentColor}
 .day{scroll-margin-top:16px}
 @media(prefers-reduced-motion:reduce){main.arrive > :first-child{animation:none}}
+.today-week {margin:0 0 12px}
+.today-week button {padding:6px 0;gap:2px}
+.seg{display:flex;padding:4px;gap:4px;margin-top:8px}
+.seg button{flex:1;min-width:0}
+.look-pick + h3{margin-top:20px}
+.swap-line{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line)}
+.swap-line .exercise{flex:1;min-width:0;flex-wrap:wrap;border:0}
+.swap-line .exercise-copy{flex:1 1 96px;overflow-wrap:anywhere}
+.swap-line .number{margin-left:auto;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.swap-btn{flex:none;padding:0;width:44px;display:grid;place-items:center}
+.swap-panel{width:min(92%,460px);border-radius:26px;padding:20px;max-height:80vh}
+.swap-panel::backdrop{background:#04081399}
+.swap-list{display:grid;gap:8px;margin:16px 0;max-height:48vh;overflow:auto}
+.swap-list button{text-align:left;overflow-wrap:anywhere}
+.swap-list small{display:block;color:var(--dim);margin-top:4px}
+.close-swap{width:100%}

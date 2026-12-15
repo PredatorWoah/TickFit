@@ -18,6 +18,12 @@
 </p>
 <p><em>Top: Arena, the default. Bottom: Deck, and the redesigned Bento. Switch any time in More > Look.</em></p>
 
+## New in 2.4
+
+- Choose **High**, **Soft** or **Off** under **Glass intensity** in TickFit’s More screen or Stride’s Setup screen. The floating navigation bar uses the browser’s supported glass effects.
+- In **Progress**, switch between Day, Week and Month for active energy, training time and estimated heartbeats during recorded workouts. The daily active energy goal starts at 600 kcal and can be edited in More. Watch data accumulates locally over time. Missing readings are excluded from heartbeat estimates.
+- In Stride, tap a date to open its workout or use the swap button to replace an exercise with another for the same muscle group and available equipment.
+
 ## What it does
 
 ### Train

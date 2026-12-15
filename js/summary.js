@@ -19,6 +19,7 @@ const MAX_SESSION_MIN = 240; // a clock left running all day is not a 20 hour wo
 
 /** The Monday-to-Sunday week or calendar month around `anchor`, plus the one before it. */
 export function periodRange(kind, anchor) {
+  if (kind === 'day') return { kind, start: anchor, end: anchor, prevStart: addDays(anchor, -1), prevEnd: addDays(anchor, -1) };
   const d = fromStr(anchor);
   let start;
   let end;
@@ -37,6 +38,7 @@ export function periodRange(kind, anchor) {
 /** Move the anchor one period back (-1) or forward (+1). */
 export function shiftAnchor(kind, anchor, delta) {
   const d = fromStr(anchor);
+  if (kind === 'day') return addDays(anchor, delta);
   return kind === 'month' ? toStr(new Date(d.getFullYear(), d.getMonth() + delta, 1, 12)) : addDays(anchor, 7 * delta);
 }
 

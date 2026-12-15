@@ -1,0 +1,109 @@
+/* Shared between TickFit and Stride. Glass is confined to surfaces so fixed controls
+   keep their viewport and scrolling lists never allocate a blur per exercise. */
+:root {
+  --tint:#10162e; --shine:#ffffff54; --glow:#633f99; --pool:#15486b;
+  --glass-text:#f5f7ff; --glass-sub:#d1d9e9; --highlight:var(--accent-text,var(--accent));
+  --edge:inset 1px 1px 1px #fff2,inset -1px -1px 1px #ffffff18,inset 0 0 14px #ffffff09,0 9px 20px #04091c20;
+  --pane:linear-gradient(138deg,#ffffff1f,transparent 36%,#ffffff06 80%,#ffffff15),color-mix(in srgb,var(--tint) 65%,transparent);
+}
+:root[data-look=stride]{--glow:#17654e;--pool:#15475d;--tint:#0e1f2b}
+:root:is([data-theme=light],[data-look=bento]){
+  --tint:#fff;--glow:#cabdfa;--pool:#b6e2fa;--glass-text:#151a2d;--glass-sub:#424b62;--shine:#fffd;
+  --highlight:var(--accent-text,var(--accent))
+}
+:root[data-theme=light][data-style=arena]{--highlight:#704900}
+:root[data-glass] body{isolation:isolate}
+:root[data-glass] body::before{
+  display:block;position:fixed;content:"";inset:0;pointer-events:none;z-index:-1;
+  background:radial-gradient(ellipse at 94% 16%,var(--glow),transparent 56%),radial-gradient(ellipse at -10% 84%,var(--pool),transparent 56%),var(--bg)
+}
+.glass-ribbon{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1;stroke:#b6b5ff;stroke-width:1.6;fill:none}
+:root[data-look=stride] .glass-ribbon{stroke:#80f5ca}
+:root:is([data-theme=light],[data-look=bento]) .glass-ribbon{stroke:#9483ef;opacity:.42}
+:root[data-glass=soft] .glass-ribbon{opacity:.25}
+:root[data-glass=off] .glass-ribbon{display:none}
+:root[data-glass] body::after{pointer-events:none}
+:root[data-glass] :is(.card,.home-card,.ar-score,.ar-q,.ar-lineup,.activity-card,.done-card,.fact-panel,.hero,.option,.sheet,.wk-bar,.rest-bar,.ex,.tile,.notes-card,.seg,.set-row-icon,.style-opt,.look-opt,.chip:not(.sel),.plan-chip,.steps-pill,.week-jump button:not(.current),.swap-panel){
+  background:var(--pane);border:1px solid var(--shine);border-top-color:#ffffff80;box-shadow:var(--edge);color:var(--glass-text)
+}
+:root[data-glass] :is(.card,.home-card,.ar-score,.fact-panel,.hero,.activity-card,.option,.seg,.sheet,.wk-bar,.rest-bar,.swap-panel){
+  backdrop-filter:blur(15px) saturate(135%)
+}
+:root[data-glass] :is(.card,.ar-score,.hero,.home-card,.fact-panel,.activity-card){border-radius:26px}
+:root[data-glass] :is(.sheet,.wk-bar,.rest-bar,.swap-panel){background-color:color-mix(in srgb,var(--tint) 88%,transparent)}
+:root[data-glass] :is(.set-row-icon,.fp-title,.ar-meter .ar-big,.health-session b){color:var(--highlight)}
+:root[data-glass] :where(.btn:not(.primary):not(.danger),.chip-btn,.actions button:not(.primary),.icon-btn,.round:not(.primary),.swap-btn){
+  border-radius:28px;background:linear-gradient(135deg,#ffffff16,#ffffff04),color-mix(in srgb,var(--tint) 38%,transparent);border:1px solid var(--shine);box-shadow:inset 0 1px 1px #fff2;color:var(--glass-text)
+}
+:root[data-glass] :is(.seg,.seg button){border-radius:32px}
+:root[data-glass] .seg button{min-height:42px;background:transparent;box-shadow:none;border-color:transparent}
+:root[data-glass] :is(.seg button[aria-pressed=true],.seg button.active,.seg button.on,.style-opt[aria-pressed=true],.look-opt[aria-pressed=true],.chip-btn[aria-pressed=true]){
+  background:linear-gradient(140deg,#ffffff26,transparent),color-mix(in srgb,var(--accent) 28%,var(--tint));color:var(--highlight);box-shadow:inset 0 1px 2px #fff9,inset 0 -1px 2px #fff4
+}
+:root[data-glass] :is(.primary,.chip.sel){box-shadow:inset 0 2px 3px #fffa,inset 0 -2px 3px #0002,0 4px 14px #0001}
+:root[data-glass] .health-option{gap:12px;min-height:56px}
+:root[data-glass] :is(#nav,body > nav){
+  background:linear-gradient(140deg,#ffffff25,#ffffff06 42%,#ffffff12),color-mix(in srgb,var(--tint) 72%,transparent);
+  border:1px solid var(--shine);border-top-color:#ffffffa3;border-radius:50px;
+  box-shadow:inset 1px 2px 2px #fff4,inset -1px -1px 1px #fff4,inset 0 0 12px #ffffff26,0 10px 24px #0004;
+  backdrop-filter:blur(18px) saturate(150%)
+}
+:root[data-glass=high] :is(#nav,body > nav){backdrop-filter:var(--rim,blur(3px)) blur(10px) saturate(145%)}
+:root[data-glass] :is(#nav .tab,body > nav button){color:var(--glass-text);background:none;border:0;box-shadow:none;z-index:1}
+:root[data-glass] :is(#nav .tab.active,body > nav button[aria-current=page]){color:var(--highlight)}
+:root[data-glass] #nav .nav-pill::after{display:none}
+:root[data-glass] #nav .nav-pill,:root[data-glass][data-look] body > nav::before{
+  background:linear-gradient(155deg,#fff4,#fff1 55%,#ffffff30),color-mix(in srgb,var(--accent) 12%,transparent);
+  border-radius:60px;box-shadow:inset 0 1px 2px #fffb,inset 0 -1px 2px #fff5,0 2px 6px #0002
+}
+@media(max-width:899px){
+  :root[data-glass] #nav{padding:0 5px}
+  :root[data-glass] #nav .nav-pill{top:5px;height:calc(100% - 10px)}
+}
+@media(min-width:900px){:root[data-glass] #nav .nav-pill{left:6px;top:0}}
+:root[data-glass][data-look] body > nav{gap:0;padding:6px}
+:root[data-glass][data-look] body > nav::before{
+  content:"";position:absolute;inset:5px auto 5px 6px;width:calc((100% - 12px) / 4);pointer-events:none;
+  transform:translateX(var(--position,0%));transition:transform .32s cubic-bezier(.2,.85,.2,1.1)
+}
+:root[data-glass] .seg button[aria-pressed=true]{border-color:var(--highlight)}
+:root[data-glass] .seg button:not([aria-pressed=true]){box-shadow:none;background:transparent;border-color:transparent;color:var(--glass-text)}
+:root[data-glass][data-look] .hero:before{display:none}
+:root[data-glass] .health-option input:checked:before{background:white;box-shadow:0 2px 4px #0005}
+:root[data-glass] .health-option{padding:0 4px}
+:root[data-glass] .set-row-icon{border-radius:14px}
+:root[data-glass] :is(.btn.primary,.today-actions button){border-radius:32px}
+:root[data-glass] .option:active{border-color:var(--highlight)}
+:root[data-glass] .week-jump .current{background:var(--accent);color:var(--accent-ink)}
+:root[data-glass] .week-jump .current b{background:none}
+:root[data-glass] .fp-goal{width:100px;max-width:36%;flex:none;border-radius:10px;overflow:hidden;height:9px;background:var(--line)}
+.fp-goal i{display:block;background:var(--accent);height:100%;border-radius:10px}
+.fp-pulse .fp-line svg{flex:0 1 88px;width:30%;height:42px;color:inherit}
+.fp-pulse .fp-line{color:#ffa0b6}
+.fp-pulse .fp-line strong{color:var(--glass-text)}
+:root[data-theme=light] .fp-pulse .fp-line{color:#a71b46}
+.progress-range>.seg{padding:4px;display:flex}
+.progress-range>.seg button{flex:1}
+.progress-range>.cal-head{margin:10px 0}
+.fact-panel{margin:12px 0;padding:16px 18px}
+.fp-title,.fp-line{display:flex;align-items:center;gap:8px;font-weight:700}
+.fp-line{justify-content:space-between;margin:8px 0}
+.fp-line strong{font:900 44px/1 var(--font-num);font-variant-numeric:tabular-nums}
+.fact-panel small,.fact-panel p{font:500 14px/1.45 var(--font);color:var(--glass-sub)}
+.fact-panel p{margin:6px 0 0;color:var(--glass-text)}
+:root[data-glass] .fp-timer .fp-title{color:#8be3ff}
+:root[data-glass] .fp-pulse .fp-title{color:#ffa0b6}
+:root[data-theme=light] .fp-timer .fp-title{color:#126285}
+:root[data-theme=light] .fp-pulse .fp-title{color:#a71b46}
+.fp-bars{display:flex;align-items:end;gap:2px;flex:1;max-width:118px;height:44px}
+.fp-bars i{flex:1;min-width:0;background:linear-gradient(var(--accent),color-mix(in srgb,var(--accent) 42%,transparent));border-radius:5px}
+:root[data-glass=soft]{--pane:color-mix(in srgb,var(--tint) 86%,transparent);--shine:#aabae742;--edge:inset 0 1px 1px #fff2}
+:root[data-glass=off]{--pane:var(--surface);--shine:var(--line);--edge:none}
+:root[data-glass=off] body::before{display:none}
+:root[data-glass=off] :is(#nav,body > nav,.sheet,.wk-bar,.rest-bar,.swap-panel){background:var(--surface)}
+:root[data-glass=off] *{backdrop-filter:none!important}
+@supports not (backdrop-filter:blur(1px)){
+  :root[data-glass]{--pane:var(--surface)}
+  :root[data-glass] :is(#nav,body > nav,.sheet,.wk-bar,.rest-bar,.swap-panel){background:var(--surface)}
+}
+@media(prefers-reduced-motion:reduce){:root[data-glass][data-look] body > nav::before,:root[data-glass] #nav .nav-pill{transition:none}}

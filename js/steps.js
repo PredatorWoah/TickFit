@@ -99,7 +99,7 @@ export function healthSettings(redraw) {
     toast(error || (healthOn() ? 'Health data refreshed' : 'Health sync off'));
   }
   return h('section', { class: 'health-settings' },
-    h('p', { class: 'hint' }, 'In Samsung Health settings, allow sharing with Health Connect. TickFit reads the last seven days from all connected sources. Background timing depends on Android.'),
+    h('p', { class: 'hint' }, 'In Samsung Health settings, allow sharing with Health Connect. TickFit refreshes seven days from connected sources. It keeps up to 62 days of summaries on this device for Progress. Background timing depends on Android.'),
     ...options.map(o => o.row), status,
     h('button', { class: 'btn primary wide', onclick: () => apply(options.filter(o => o.input.checked).map(o => o.input.value)) }, 'Save and sync'),
     healthOn() && h('div', { class: 'health-actions' },
@@ -170,4 +170,47 @@ export function activityCard(date, record, matchedOnly = false) {
         h('div', { class: 'health-grid' }, numbers(s)));
     }),
     entries.length && daily.length ? h('small', {}, 'Workouts are included in daily totals.') : null);
+}
+
+// The native cache is separate from backups and AI history.
+export function activityFacts(days, records, today, health = snapshot.days) {
+  let active = 0, covered = 0, observedMs = 0, beats = 0, duration = 0, elapsed = 0;
+  const values = [];
+  for (const day of days) {
+    if (day.date > today) continue;
+    elapsed++;
+    const data = health[day.date] || {};
+    const log = records[day.date];
+    if (Number.isFinite(data.active)) {
+      active += data.active;
+      covered++;
+    }
+    values.push(data.active ?? null);
+    const match = matchSession(log?.session, data.sessions);
+    const sessions = uniqueSessions(data.sessions || [], match);
+    // Merge overlapping intervals, even when two trackers start at different times.
+    const intervals = sessions.map(s => [s.start, s.end]);
+    const manual = Number(log?.manual?.minutes);
+    if (manual > 0) duration += manual * 60000;
+    else {
+      if (log?.session?.end && !match) intervals.push([log.session.start, log.session.end]);
+      if (!intervals.length) duration += day.minutes * 60000;
+      let end = 0;
+      for (const [a, b] of intervals.sort((x, y) => x[0] - y[0])) {
+        duration += Math.max(0, b - Math.max(end, a));
+        end = Math.max(end, b);
+      }
+    }
+    // The cache has totals per session. Prefer the best covered session over double counting.
+    const used = [];
+    for (const s of sessions.sort((a, b) => (b.observedMs || 0) - (a.observedMs || 0))) {
+      if (!(s.observedMs > 0 && s.observedMs <= s.end - s.start && s.beats > 0)) continue;
+      if (used.some(other => s.start < other.end && other.start < s.end)) continue;
+      used.push(s);
+      observedMs += s.observedMs;
+      beats += s.beats;
+    }
+  }
+  return { active: Math.round(active), covered, elapsed, values, beats: Math.round(beats),
+    minutes: Math.round(duration / 60000), observedMs, bpm: observedMs ? Math.round(beats * 60000 / observedMs) : null };
 }

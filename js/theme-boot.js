@@ -11,6 +11,7 @@
     // Each look has its own natural theme: Arena is dark, Deck and Bento are light, until the person picks one.
     var pref = s.theme || (style === 'arena' ? 'dark' : 'light');
     var light = pref === 'light' || (pref === 'auto' && window.matchMedia('(prefers-color-scheme: light)').matches);
+    root.setAttribute('data-glass', ['soft','off'].includes(s.glass) ? s.glass : 'high');
     root.setAttribute('data-style', style);
     root.setAttribute('data-theme', light ? 'light' : 'dark');
   } catch (e) {

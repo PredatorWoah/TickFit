@@ -3,6 +3,7 @@
 // colour of the surrounding text (currentColor). Usage: icon('check', 22)
 
 const PATHS = {
+  pulse: '<path d="M2 12h5l3-8 4 16 3-8h5"/>',
   today: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>',
   progress: '<path d="M5 20V11M12 20V4M19 20v-6"/>',
   plans: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="3"/>',

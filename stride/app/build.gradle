@@ -17,3 +17,13 @@ android {
         abortOnError false
     }
 }
+
+// Package the same offline glass layer as TickFit. Keep the other app's code out of Stride.
+def glassAssets = layout.buildDirectory.dir('generated/glass')
+def copyGlass = tasks.register('copyGlass', Sync) {
+    from('../../css/glass.css')
+    from('../../js/glass.js')
+    into(glassAssets)
+}
+android.sourceSets.main.assets.srcDir(glassAssets)
+tasks.named('preBuild').configure { dependsOn(copyGlass) }

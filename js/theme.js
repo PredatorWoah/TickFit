@@ -34,6 +34,7 @@ export function applyTheme(settings = {}) {
   const style = resolveStyle(settings.style);
   const theme = resolveTheme(settings.theme, style);
   const root = document.documentElement;
+  root.setAttribute('data-glass', ['soft','off'].includes(settings.glass) ? settings.glass : 'high');
   root.setAttribute('data-style', style);
   root.setAttribute('data-theme', theme);
   const meta = document.querySelector('meta[name="theme-color"]');

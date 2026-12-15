@@ -407,6 +407,24 @@ export function renderMore(root, actions) {
         h('h2', { class: 'sub-h' }, 'Theme'),
         h('div', { class: 'seg', role: 'group', 'aria-label': 'Theme' }, themeButtons)
       ),
+      groupCard('Appearance & progress', [
+        settingRow('more', 'Glass intensity', ({ soft: 'Soft', off: 'Off' })[settings.glass] || 'High', () =>
+          openSettingSheet('Glass intensity', redraw => h('div', { class: 'seg' },
+            ['high', 'soft', 'off'].map(mode => h('button', {
+              'aria-pressed': String((settings.glass || 'high') === mode),
+              onclick: () => { setSetting('glass', mode); applyTheme(settings); redraw(); }
+            }, mode[0].toUpperCase() + mode.slice(1)))))),
+        h('label', { class: 'health-option' }, 'Reduce transparency', h('input', { type: 'checkbox', checked: settings.glass === 'off',
+          onchange: e => { setSetting('glass', e.target.checked ? 'off' : 'high'); applyTheme(settings); again(); } })),
+        h('label', { class: 'health-option' }, 'Progress facts', h('input', { type: 'checkbox', checked: settings.progressFacts !== false,
+          onchange: e => setSetting('progressFacts', e.target.checked) })),
+        settingRow('flame', 'Daily active goal', (settings.activeGoal || 600) + ' kcal', () =>
+          openSettingSheet('Daily active calories', (_, close) => {
+            const input = h('input', { class: 'text-input', type: 'number', min: 1, max: 20000, required: true, value: settings.activeGoal || 600 });
+            return h('form', { onsubmit: e => { e.preventDefault(); setSetting('activeGoal', Number(input.value)); close(); } },
+              h('label', {}, 'Active energy goal in kcal', input), h('button', { class: 'btn primary wide', type: 'submit' }, 'Save'));
+          })),
+      ]),
       planCard,
       fileInput,
       groupCard('Data & backup', [

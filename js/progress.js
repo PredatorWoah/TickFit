@@ -14,6 +14,7 @@ import { recordsCard, openLiftChart } from './prui.js';
 import { measureCard } from './measureui.js';
 import { weightCard, openWeightSheet } from './weightui.js';
 import { formatDelta } from './weight.js';
+import { activityFacts } from './steps.js';
 import { liftFact } from './lift.js';
 
 const LOCALE = 'en'; // Phase 3 swaps this for the chosen language
@@ -21,7 +22,7 @@ const LOCALE = 'en'; // Phase 3 swaps this for the chosen language
 // Which month the calendar shows ("YYYY-MM-01"). Kept here so it survives re-draws.
 let monthStart = null;
 // Which summary is showing: a week or a month, and a date inside it.
-const sum = { kind: 'week', anchor: null, allBurn: false, allLifts: false };
+const sum = { kind: 'day', anchor: null, allBurn: false, allLifts: false };
 
 /** 0 = nothing, 1 = a little, 2 = some, 3 = most, 4 = everything. Drives the cell colour. */
 function level(pct) {
@@ -49,6 +50,7 @@ export function renderProgress(root, plan, goto) {
 
   root.append(
     h('h1', { class: 'page-title' }, 'Progress'),
+    summaryCard(root, plan, records, today, goto),
     h(
       'section',
       { class: 'stats' },
@@ -57,7 +59,6 @@ export function renderProgress(root, plan, goto) {
       stat('trophy', best, 'best streak')
     ),
     h('p', { class: 'hint' }, `A day counts toward your streak when you finish at least ${STREAK_MIN_PCT}% of it.`),
-    summaryCard(root, plan, records, today, goto),
     ...[recordsCard(plan, records, today), weightCard(() => renderProgress(root, plan, goto)), measureCard(() => renderProgress(root, plan, goto)), photosCard()].filter(Boolean)
   );
 
@@ -161,14 +162,14 @@ function summaryCard(root, plan, records, today, goto) {
 
   const isNow = range.start <= today && today <= range.end;
   const dayText = (d) => localDate(fromStr(d), { day: 'numeric', month: 'short' }, LOCALE);
-  const title = sum.kind === 'month' ? localDate(fromStr(range.start), { month: 'long', year: 'numeric' }, LOCALE) : isNow ? 'This week' : `${dayText(range.start)} to ${dayText(range.end)}`;
-  const vsWord = sum.kind === 'month' ? 'last month' : 'last week';
+  const title = sum.kind === 'day' ? localDate(fromStr(range.start), { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }, LOCALE) : sum.kind === 'month' ? localDate(fromStr(range.start), { month: 'long', year: 'numeric' }, LOCALE) : isNow ? 'This week' : `${dayText(range.start)} to ${dayText(range.end)}`;
+
 
   const seg = h(
     'div',
     { class: 'seg', role: 'group', 'aria-label': 'Summary period' },
-    ['week', 'month'].map((k) =>
-      h('button', { type: 'button', 'aria-pressed': String(sum.kind === k), onclick: () => { sum.kind = k; sum.anchor = today; redraw(); } }, k === 'week' ? 'Weekly' : 'Monthly')
+    ['day', 'week', 'month'].map((k) =>
+      h('button', { type: 'button', 'aria-pressed': String(sum.kind === k), onclick: () => { sum.kind = k; sum.anchor = today; redraw(); } }, k[0].toUpperCase() + k.slice(1))
     )
   );
   const nav = h(
@@ -179,7 +180,7 @@ function summaryCard(root, plan, records, today, goto) {
     h('button', { class: 'icon-btn small', type: 'button', 'aria-label': 'Next ' + sum.kind, disabled: isNow, onclick: () => { sum.anchor = shiftAnchor(sum.kind, sum.anchor, 1); redraw(); } }, icon('chevron-right', 20))
   );
 
-  const card = h('section', { class: 'card sum', 'aria-label': 'Summary' }, seg, nav);
+  const card = h('section', { class: 'card sum', 'aria-label': 'Training log' }, h('h2', {}, 'TickFit log'));
 
   if (!s.workouts) {
     card.append(h('p', { class: 'hint sum-empty' }, 'No workouts logged in this period yet. Tick your sets on the Workout tab and your summary builds itself here.'));
@@ -338,5 +339,38 @@ function summaryCard(root, plan, records, today, goto) {
       h('button', { class: 'link-btn', type: 'button', onclick: () => openWeightSheet(today, redraw) }, "Log today's weight")
     )
   );
-  return card;
+  return h('div', { class: 'progress-range' }, seg, nav,
+    st.progressFacts !== false && factCards(s, records, today, st), card);
+
+}
+
+function factCards(summary, records, today, settings) {
+  const f = activityFacts(summary.days, records, today);
+  const goal = Number(settings.activeGoal) || 600;
+  const time = n => n < 60 ? n + ' min' : Math.floor(n / 60) + 'h ' + String(n % 60).padStart(2, '0') + 'm';
+  const panel = (glyph, title, value, unit, detail, fact, chart) =>
+    h('section', { class: 'fact-panel fp-' + glyph },
+      h('div', { class: 'fp-title' }, icon(glyph, 21), title),
+      h('div', { class: 'fp-line' }, h('strong', {}, value, unit && h('small', {}, ' ' + unit)), chart),
+      detail && h('small', {}, detail), fact && h('p', {}, fact));
+  const peak = Math.max(1, ...f.values);
+  const bars = f.elapsed === 1 ? h('div', { class: 'fp-goal', 'aria-hidden': 'true' },
+    h('i', { style: 'width:' + Math.min(100, f.active / goal * 100) + '%' })) : f.covered ? h('div', { class: 'fp-bars', 'aria-hidden': 'true' },
+    f.values.map(n => h('i', { style: 'height:' + (n === null ? 0 : Math.max(5, n / peak * 100)) + '%' }))) : null;
+  const calories = f.covered ? panel('flame', 'Active calories', fmt(f.active), 'kcal',
+    'Health Connect · ' + f.covered + ' of ' + f.elapsed + ' days with data',
+    f.elapsed === 1 ? Math.round(100 * f.active / goal) + '% of your ' + fmt(goal) + ' kcal goal.'
+      : fmt(f.active / f.covered) + ' active kcal per recorded day.', bars)
+    : panel('flame', 'Workout calories', summary.kcal ? '~' + fmt(summary.kcal) : '—', 'kcal',
+      'TickFit · workout estimates and manual entries', summary.workouts ? fmt(summary.kcal / summary.workouts) + ' kcal per logged workout.' : 'Log a workout or sync active calories to see your progress.');
+  const observed = f.observedMs < 60000 ? Math.round(f.observedMs / 1000) + ' sec' : time(Math.round(f.observedMs / 60000));
+  return [
+    calories,
+    panel('timer', 'Training time', f.minutes ? time(f.minutes) : '—', '', 'Synced sessions and training logs',
+      f.minutes >= 3 ? 'About ' + fmt(f.minutes / 3) + ' three-minute songs.' : f.minutes ? fmt(f.minutes * 60) + ' seconds of training.' : 'Finish a workout to start tracking time.'),
+    panel('pulse', 'Workout heartbeats', f.beats ? '≈ ' + fmt(f.beats) : '—', '',
+      f.beats ? f.bpm + ' bpm average · ' + observed + ' recorded' : 'No workout heart-rate samples for this period.',
+      f.beats ? 'About as many beats as ' + (f.beats < 72 ? Math.round(f.beats / 1.2) + ' seconds' : time(Math.round(f.beats / 72))) + ' at 72 bpm.'
+        : 'In the Android app, allow Workouts and Heart rate under More → Health & watch sync.', icon('pulse', 48))
+  ];
 }
