@@ -189,6 +189,12 @@ export function exerciseProgress(w, record) {
  */
 export function lastPerformance(plan, records, date, exerciseName, maxBack = 120) {
   const key = norm(exerciseName);
+  return recentPerformances(plan, records, date, maxBack, key).get(key) || null;
+}
+
+// Build the picker history in one pass. A single-exercise lookup stops on its first match.
+export function recentPerformances(plan, records, date, maxBack = 120, only = null) {
+  const recent = new Map();
   const from = addDays(date, -maxBack);
   // newest first, and only days that have a record (walking every calendar day was slow on phones)
   const days = Object.keys(records || {}).filter((d) => d < date && d >= from && d >= plan.startDate).sort().reverse();
@@ -196,14 +202,16 @@ export function lastPerformance(plan, records, date, exerciseName, maxBack = 120
     const rec = records[d];
     if (!rec) continue;
     for (const ex of dayFor(plan, d).workout) {
-      if (norm(ex.exercise) !== key) continue;
+      const key = norm(ex.exercise);
+      if (recent.has(key) || (only !== null && only !== key)) continue;
       const done = ((rec.sets && rec.sets[ex.id]) || []).filter((s) => s.done && (s.w != null || s.r != null));
-      if (done.length) return { date: d, sets: done.map((s) => ({ w: s.w ?? null, r: s.r ?? null })) };
+      if (done.length) recent.set(key, { date: d, sets: done.map((s) => ({ w: s.w ?? null, r: s.r ?? null })) });
       // Older records stored one weight for the whole exercise.
-      if (rec.weights && rec.weights[ex.id] != null && rec.ticks && rec.ticks[ex.id]) return { date: d, sets: [{ w: rec.weights[ex.id], r: null }] };
+      else if (rec.weights?.[ex.id] != null && rec.ticks?.[ex.id]) recent.set(key, { date: d, sets: [{ w: rec.weights[ex.id], r: null }] });
+      if (only !== null && recent.has(key)) return recent;
     }
   }
-  return null;
+  return recent;
 }
 
 /** "20 × 12, 20 × 12, 20 × 10" (kg is implied). Repeats are folded: "3 sets of 20 × 12". */

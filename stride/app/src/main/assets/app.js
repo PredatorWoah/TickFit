@@ -569,15 +569,26 @@ const MUSCLE_FILTERS = ['All', 'Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps'
 function renderEditor() {
   const d=getDraft();
   const exercises=catalog(state.library);
-  let openGroups=[];
+  const recent=new Map();
+  for (const entry of state.history) {
+    for (const lift of entry.lifts || []) {
+      const id=norm(lift.name);
+      const set=lift.sets?.find(s=>s.kg!=null || s.reps);
+      if (set && !recent.has(id)) recent.set(id,[set.kg!=null ? set.kg+' kg' : '',set.reps ? set.reps+' reps' : ''].filter(Boolean).join(' × '));
+    }
+  }
+  let openGroups=[exercises.find(item=>d.picked.has(norm(item.exercise)))?.focus || 'Back'];
+  let view='Browse';
   let muscleFilter = 'All';
   screen.innerHTML='<section class="page-intro">'+button('backToday','‹ Today')+
-    '<h1>Choose exercises</h1><p>Filter by muscle, search, or ask AI to find & add.</p></section>'+
-    '<section class="card"><h2>AI find & add</h2>'+aiFinderBar('e.g. "2 rear delt finishers" or "chest no barbell"')+'</section>'+
-    '<section class="card"><div id="equipmentChips">'+checks('mode','Equipment',EQUIPMENT,d.mode)+'</div>'+
-    field('duration','Time available',[20,30,40,50,60,75],d.minutes)+
+    '<h1>Choose exercises</h1></section>'+
+    '<section class="workout-builder"><details class="pick-options"><summary><span id="sessionLabel"></span></summary>'+
+    '<div id="equipmentChips">'+checks('mode','Equipment',EQUIPMENT,d.mode)+'</div>'+
+    field('duration','Time available',[20,30,40,50,60,75],d.minutes)+'</details>'+
+    '<details class="pick-options"'+(findBusy||findNote?' open':'')+'><summary>AI find & add</summary>'+aiFinderBar('e.g. 2 rear delt finishers')+'</details>'+
+    '<div class="pick-modes">'+['Browse','Selected','Recent'].map(label=>'<button data-view="'+label+'" aria-pressed="'+(label==='Browse')+'">'+label+'</button>').join('')+'</div>'+
+    '<input id="pickSearch" aria-label="Search exercises" type="search" placeholder="Search exercise, muscle or equipment">'+
     '<div class="quick-chips" id="muscleChips">'+MUSCLE_FILTERS.map(m=>'<button type="button" class="chip-btn" data-mf="'+esc(m)+'" aria-pressed="'+(m==='All')+'">'+esc(m)+'</button>').join('')+'</div>'+
-    '<label>Search exercises<input id="pickSearch" type="search" placeholder="e.g. incline press"></label>'+
     '<p id="matchStatus" class="filter-status" role="status"></p><div id="exercisePicker"></div></section>'+
     '<div class="editor-footer"><div><strong id="pickedCount" role="status"></strong>'+button('clearPicks','Clear selection')+'</div>'+
     button('apply','Save workout',true)+'</div>';
@@ -592,6 +603,8 @@ function renderEditor() {
   const search=document.querySelector('#pickSearch');
   function updateCount() {
     const count=d.picked.size;
+    document.querySelector('#sessionLabel').textContent=d.minutes+' min · Equipment & time';
+    document.querySelector('[data-view="Selected"]').textContent='Selected '+count;
     document.querySelector('#pickedCount').textContent=count?count+' selected':'0 selected · save as rest';
     document.querySelector('#clearPicks').disabled=!count;
     for(const group of picker.querySelectorAll('.category')) {
@@ -603,27 +616,43 @@ function renderEditor() {
   function updatePicker() {
     const query=norm(search.value);
     const list=exercises.filter(item=>{
+      if (view==='Selected') return d.picked.has(norm(item.exercise));
+      if (view==='Recent' && !recent.has(norm(item.exercise))) return false;
       if (!d.mode.includes(item.equipment)) return false;
       if (muscleFilter !== 'All') {
         const g = item.focus || classify(item.exercise)[0];
         if (muscleFilter === 'Chest' ? !g.startsWith('Chest') : g !== muscleFilter) return false;
       }
-      return !query || norm(item.exercise).includes(query);
+      return !query || norm([item.exercise,item.focus,item.target,EQUIPMENT[item.equipment]].join(' ')).includes(query);
     });
-    const groups=new Set(list.map(item=>item.focus)).size;
-    document.querySelector('#matchStatus').textContent=list.length+' '+(list.length===1?'match':'matches')+
-      ' across '+groups+' '+(groups===1?'category':'categories')+' · '+
-      (d.mode.map(type=>EQUIPMENT[type]).join(', ') || 'No equipment selected');
-    const autoOpen = query || muscleFilter !== 'All' ? groupOrder : openGroups;
-    picker.innerHTML=groupedExercises(list,item=>{
+    document.querySelector('#matchStatus').textContent=quantity(list.length,'exercise')+' · '+(d.mode.map(type=>EQUIPMENT[type]).join(', ') || 'Choose equipment above');
+    const autoOpen = query || muscleFilter !== 'All' || view!=='Browse' ? groupOrder : openGroups;
+    const row=item=>{
       const id=norm(item.exercise);
-      return '<label class="pick-row"><input type="checkbox" value="'+esc(id)+'"'+(d.picked.has(id)?' checked':'')+
-        '><span>'+esc(item.exercise)+'<small>'+esc(EQUIPMENT[item.equipment])+'</small></span></label>';
-    },autoOpen) || '<p class="empty-state">'+
-      (d.mode.length?'No exercises match this filter. Try All or enable more equipment.':'Choose equipment to see matching exercises.')+'</p>';
+      const target=item.target || classify(item.exercise)[1];
+      return '<label class="pick-row">'+figure(target)+'<span>'+esc(item.exercise)+'<small>'+esc(target)+' · '+esc(EQUIPMENT[item.equipment])+'</small>'+
+        (recent.has(id)?'<small>Last · '+esc(recent.get(id))+'</small>':'')+'</span>'+
+        '<input aria-label="'+esc(item.exercise)+'" type="checkbox" value="'+esc(id)+'"'+(d.picked.has(id)?' checked':'')+'></label>';
+    };
+    const empty=view==='Selected' ? 'Choose exercises in Browse to build your workout.' :
+      view==='Recent' && !recent.size ? 'Import a TickFit backup in Setup to see your logged exercises.' :
+      d.mode.length?'No matches. Try All or enable more equipment.':'Choose equipment above to see matching exercises.';
+    picker.innerHTML=(view==='Selected' ? [...d.picked].map(id=>list.find(item=>norm(item.exercise)===id)).filter(Boolean).map(row).join('') :
+      groupedExercises(list,row,autoOpen)) || '<p class="empty-state">'+empty+'</p>';
     updateCount();
   }
   function rememberOpen() { openGroups=[...picker.querySelectorAll('details[open]')].map(node=>node.dataset.group); }
+  document.querySelectorAll('[data-view]').forEach(btn=>{
+    btn.onclick=()=>{
+      view=btn.dataset.view;
+      document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed', String(b===btn)));
+      search.hidden=document.querySelector('#muscleChips').hidden=view==='Selected';
+      search.value='';
+      muscleFilter='All';
+      document.querySelectorAll('[data-mf]').forEach(b=>b.setAttribute('aria-pressed', String(b.dataset.mf==='All')));
+      updatePicker();
+    };
+  });
   document.querySelectorAll('[data-mf]').forEach(btn=>{
     btn.onclick=()=>{
       muscleFilter=btn.dataset.mf;
@@ -639,12 +668,12 @@ function renderEditor() {
     updatePicker();
     if(hidden.length)showNotice(quantity(hidden.length,'selection')+' removed for the equipment change.');
   };
-  document.querySelector('#duration').onchange=event=>{d.minutes=Number(event.target.value);};
+  document.querySelector('#duration').onchange=event=>{d.minutes=Number(event.target.value);updateCount();};
   search.oninput=()=>{if(!search.value)openGroups=[];updatePicker();};
   picker.onchange=event=>{
     const input=event.target;
     if(input.checked)d.picked.add(input.value);else d.picked.delete(input.value);
-    updateCount();
+    if(view==='Selected') updatePicker(); else updateCount();
   };
   document.querySelector('#clearPicks').onclick=()=>{
     if(!search.value)rememberOpen();

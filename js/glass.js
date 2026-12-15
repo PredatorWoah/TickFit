@@ -1,5 +1,3 @@
-// One small displacement texture per navigation bar, regenerated only on resize.
-// Only the backdrop bends. Text, controls and touch geometry stay in their normal layer.
 (() => {
   const nav = document.querySelector('#nav,body > nav');
   const ns = 'http://www.w3.org/2000/svg';
@@ -15,47 +13,83 @@
     ribbon.append(line);
   }
   document.body.prepend(ribbon);
-  if (!nav || !window.ResizeObserver || !window.CSS?.supports('backdrop-filter', 'url(#lens)')) return;
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('width', '0');
-  svg.setAttribute('height', '0');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.style.position = 'absolute';
-  document.body.append(svg);
-  const create = (name, attrs) => {
-    const el = document.createElementNS(ns, name);
-    for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
-    return el;
-  };
-  const render = () => {
-    const w = nav.offsetWidth, h = nav.offsetHeight;
-    if (!w || !h || w * h > 100000 || document.documentElement.dataset.glass !== 'high') return;
-    if (svg.dataset.size === w + 'x' + h) return;
-    const r = Math.min(w / 2, h / 2, parseFloat(getComputedStyle(nav).borderRadius));
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const map = ctx.createImageData(w, h);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const dx = x + .5 - w / 2, dy = y + .5 - h / 2;
-      const u = Math.max(0, Math.abs(dx) - w / 2 + r), v = Math.max(0, Math.abs(dy) - h / 2 + r);
-      const m = Math.hypot(u, v), depth = r - m;
-      const gain = m && depth > 0 && depth < 11 ? Math.sin(depth / 11 * Math.PI) * 105 / m : 0;
-      const p = 4 * (y * w + x);
-      map.data[p] = 128 - Math.sign(dx) * u * gain;
-      map.data[p + 1] = 128 - Math.sign(dy) * v * gain;
-      map.data[p + 3] = 255;
+  if (!nav) return;
+  // Keep ordinary clicks and keyboard activation native. Only a hold or drag
+  // takes over the gesture, with a single click on release.
+  const lens = document.createElement('div');
+  lens.className = 'nav-lens';
+  lens.setAttribute('aria-hidden', 'true');
+  lens.hidden = true;
+  document.body.append(lens);
+  let press, suppressClick = false;
+  function cancel() {
+    if (!press) return;
+    clearTimeout(press.timer);
+    lens.hidden = true;
+    press = null;
+  }
+  function preview(x, y) {
+    const {rail, bounds, buttons} = press;
+    const axis = rail ? y : x;
+    const outside = x < bounds.left - 32 || x > bounds.right + (rail ? 130 : 32) ||
+      y < bounds.top - (rail ? 32 : 110) || y > bounds.bottom + 32;
+    const nearest = buttons.reduce((a,b) => Math.abs(axis-a.center) <= Math.abs(axis-b.center) ? a : b);
+    press.dragging = true;
+    lens.hidden = outside;
+    if (outside) { press.choice = null; return; }
+    if (press.choice !== nearest.button) {
+      press.choice = nearest.button;
+      const svg = press.choice.querySelector('svg');
+      lens.replaceChildren(...(svg ? [svg.cloneNode(true)] : []), press.choice.textContent.trim());
     }
-    ctx.putImageData(map, 0, 0);
-    const filter = create('filter', { id: 'glass-rim', x: 0, y: 0, width: '100%', height: '100%', 'color-interpolation-filters': 'sRGB' });
-    filter.append(create('feImage', { href: canvas.toDataURL(), width: w, height: h, result: 'lens' }),
-      create('feDisplacementMap', { in: 'SourceGraphic', in2: 'lens', scale: 22, xChannelSelector: 'R', yChannelSelector: 'G' }));
-    svg.replaceChildren(filter);
-    svg.dataset.size = w + 'x' + h;
-    nav.style.setProperty('--rim', 'url(#glass-rim)');
-  };
-  new ResizeObserver(render).observe(nav);
-  new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ['data-glass'] });
+    const left = rail ? bounds.right + 10 : x - 56;
+    const top = rail ? y - 44 : bounds.top - 100;
+    lens.style.transform = 'translate3d(' + Math.max(6, Math.min(innerWidth-118, left)) + 'px,' +
+      Math.max(6, Math.min(innerHeight-94, top)) + 'px,0)';
+  }
+  nav.addEventListener('contextmenu', e => e.preventDefault());
+  nav.addEventListener('pointerdown', e => {
+    const target = e.target.closest('button');
+    if (!target || !e.isPrimary || e.button !== 0) return;
+    cancel();
+    suppressClick = false;
+    const bounds = nav.getBoundingClientRect();
+    const rail = bounds.height > bounds.width;
+    const buttons = [...nav.querySelectorAll('button')].filter(b => b.offsetWidth).map(button => ({
+      button, center: rail ? bounds.top + button.offsetTop + button.offsetHeight/2 :
+        bounds.left + button.offsetLeft + button.offsetWidth/2
+    }));
+    if (!buttons.length) return;
+    const {clientX:x, clientY:y, pointerId:id} = e;
+    target.setPointerCapture(id);
+    press = {x,y,id,rail,bounds,buttons,timer:setTimeout(() => preview(x,y), 230)};
+  });
+  nav.addEventListener('pointermove', e => {
+    if (press?.id !== e.pointerId) return;
+    const distance = press.rail ? e.clientY - press.y : e.clientX - press.x;
+    if (!press.dragging && Math.abs(distance) < 10) return;
+    clearTimeout(press.timer);
+    preview(e.clientX, e.clientY);
+  });
+  nav.addEventListener('pointerup', e => {
+    if (press?.id !== e.pointerId) return;
+    if (press.dragging) {
+      preview(e.clientX, e.clientY);
+      suppressClick = true;
+      const chosen = press.choice;
+      cancel();
+      chosen?.click();
+    } else cancel();
+  });
+  nav.addEventListener('click', e => {
+    if (suppressClick && e.detail) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+  for (const event of ['pointercancel','lostpointercapture']) {
+    nav.addEventListener(event, e => { if (press?.id === e.pointerId) cancel(); });
+  }
+  window.addEventListener('blur', cancel);
+  window.addEventListener('resize', cancel);
 })();

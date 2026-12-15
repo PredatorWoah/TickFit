@@ -12,9 +12,10 @@ import { h, toast } from './dom.js';
 import { icon } from './icons.js';
 import { openSheet } from './sheet.js';
 import { haptic } from './platform.js';
-import { savePlans } from './store.js';
+import { getState, savePlans } from './store.js';
 import { plannedDay } from './schedule.js';
-import { mealNumbers } from './stats.js';
+import { EXERCISES, CARDIO } from './exercises.js';
+import { mealNumbers, recentPerformances, formatSets } from './stats.js';
 import { candidates, focusFor, savePick, resetPick, isPicked, customCandidate } from './library.js';
 import { builtinExercises } from './builtin.js';
 import { activeAI, suggest } from './aiassist.js';
@@ -46,16 +47,25 @@ export function openPicker({ plan, date, kind, onDone, packet = null, keep = nul
   openSheet({
     title: isWorkout ? 'Choose exercises' : 'Choose meals',
     build(body, close) {
+      let mode = 'Browse';
+      const recent = isWorkout ? recentPerformances(plan, getState().progress[plan.id], date) : new Map();
+      const key = name => String(name || '').toLowerCase().trim().replace(/\s+/g, ' ');
+      const gear = new Map([...EXERCISES, ...CARDIO].map(e => [key(e.name), {gym:'Gym', dumbbell:'Dumbbells', bodyweight:'Bodyweight'}[e.equip]]));
+      const equipment = c => /dumbbell/i.test(c.item.exercise) ? 'Dumbbells' : gear.get(key(c.item.exercise));
+      const previous = c => recent.get(key(c.item.exercise));
+      const modes = h('div', {class:'pick-modes'});
+      if (isWorkout) body.closest('.sheet').classList.add('exercise-sheet');
       const count = h('p', { class: 'pick-count' });
       const chips = h('div', { class: 'pick-chips', role: 'group', 'aria-label': 'Filter by category' });
       const list = h('ul', { class: 'pick-list' });
       const search = h('input', {
         type: 'search',
         class: 'pick-search',
-        placeholder: isWorkout ? 'Search exercises' : 'Search meals',
+        placeholder: isWorkout ? 'Search exercise, muscle or equipment' : 'Search meals',
         'aria-label': isWorkout ? 'Search exercises' : 'Search meals',
         oninput: (e) => {
           query = e.target.value.trim().toLowerCase();
+          if (isWorkout && query && filter.size) { filter.clear(); drawChips(); }
           drawList();
         },
       });
@@ -89,8 +99,21 @@ export function openPicker({ plan, date, kind, onDone, packet = null, keep = nul
 
       function drawList() {
         count.textContent = chosen.length ? `${chosen.length} chosen.${chosen.length > 1 ? ' Drag the handle on the right to put them in order.' : ''}` : `Nothing chosen yet. ${isWorkout ? 'An empty list makes it a rest day.' : ''}`;
-        // Chosen ones always stay on top, so you can see and untick them whatever the filter.
-        const rest = all.filter((c) => !chosen.includes(c) && (filter.size === 0 || filter.has(c.category)) && (!query || nameOf(c).toLowerCase().includes(query) || c.category.toLowerCase().includes(query)));
+        const review = mode === 'Selected';
+        if (isWorkout) {
+          const sets = chosen.reduce((total,c) => total + (Number(c.item.sets) || 0), 0);
+          count.textContent = !chosen.length ? 'Save an empty selection for a rest day' :
+            [sets ? sets + (sets === 1 ? ' set' : ' sets') : '', review ? 'Drag to reorder' : 'Numbers show workout order'].filter(Boolean).join(' · ');
+          modes.replaceChildren(...['Browse','Selected','Recent'].map(label => h('button', {
+            type:'button', 'aria-pressed': String(label === mode),
+            onclick: () => { mode = label; query = search.value = ''; filter.clear(); drawChips(); drawList(); }
+          }, label === 'Selected' ? label + ' ' + chosen.length : label)));
+          chips.hidden = search.hidden = review;
+        }
+        const rest = all.filter(c => (isWorkout || !chosen.includes(c)) &&
+          (!filter.size || filter.has(c.category)) && (mode !== 'Recent' || previous(c)) &&
+          (!query || [nameOf(c), c.category, isWorkout && equipment(c)].filter(Boolean).join(' ').toLowerCase().includes(query)));
+        if (mode === 'Recent') rest.sort((a,b) => previous(b).date.localeCompare(previous(a).date));
         // Put chosen item `c` at place `to` (keys and the end of a drag), keeping focus on its handle.
         const moveTo = (c, to) => {
           const i = chosen.indexOf(c);
@@ -189,6 +212,7 @@ export function openPicker({ plan, date, kind, onDone, packet = null, keep = nul
         };
         const row = (c) => {
           const at = chosen.indexOf(c);
+          const last = isWorkout && previous(c);
           const toggle = h(
             'button',
             {
@@ -202,10 +226,12 @@ export function openPicker({ plan, date, kind, onDone, packet = null, keep = nul
               },
             },
             h('span', { class: 'pick-num', 'aria-hidden': 'true' }, at >= 0 ? String(at + 1) : icon('plus', 18)),
-            h('span', { class: 'pick-text' }, h('b', {}, nameOf(c)), h('small', {}, [detail(c), SOURCE_NOTE[c.source]].filter(Boolean).join(' · '))),
-            h('span', { class: 'pick-cat' }, c.category)
+            h('span', { class: 'pick-text' }, isWorkout && h('span', {class:'pick-muscle'}, [c.category, equipment(c)].filter(Boolean).join(' · ')),
+              h('b', {}, nameOf(c)), h('small', {}, [detail(c), isWorkout && c.source === 'builtin' ? '' : SOURCE_NOTE[c.source]].filter(Boolean).join(' · ')),
+              last && h('small', {}, 'Last · ' + formatSets(last.sets))),
+            !isWorkout && h('span', { class: 'pick-cat' }, c.category)
           );
-          if (at < 0) return h('li', { class: c.source === 'ai' ? 'pick-ai' : null }, toggle);
+          if (at < 0 || (isWorkout && !review)) return h('li', { class: c.source === 'ai' ? 'pick-ai' : null }, toggle);
           const grip = h(
             'button',
             {
@@ -227,8 +253,11 @@ export function openPicker({ plan, date, kind, onDone, packet = null, keep = nul
           const li = h('li', { class: 'pick-chosen' }, toggle, grip);
           return li;
         };
-        list.replaceChildren(...chosen.map(row), ...rest.map(row));
-        if (!chosen.length && !rest.length) list.append(h('li', { class: 'hint' }, 'Nothing matches. Try All, or add your own below.'));
+        const visible = !isWorkout ? [...chosen, ...rest] : review ? chosen : rest;
+        list.replaceChildren(...visible.map(row));
+        if (!visible.length && review) list.append(h('li', {class:'hint'}, 'Choose exercises in Browse to build your workout.'));
+        else if (!visible.length && mode === 'Recent' && !recent.size) list.append(h('li', {class:'hint'}, 'Log a set to see it here. Recent shows the past 120 days.'));
+        else if (!visible.length) list.append(h('li', { class: 'hint' }, 'Nothing matches. Try All, or add your own below.'));
       }
 
       // ----- add your own -----
@@ -248,6 +277,7 @@ export function openPicker({ plan, date, kind, onDone, packet = null, keep = nul
         all.unshift(c);
         if (!cats.includes(c.category)) cats.push(c.category);
         chosen = [...chosen, c];
+        if (isWorkout) mode = 'Selected';
         newName.value = '';
         newCat.value = '';
         if (newFoods) newFoods.value = '';
@@ -301,6 +331,7 @@ export function openPicker({ plan, date, kind, onDone, packet = null, keep = nul
             ? `${fresh.length} suggestion${fresh.length === 1 ? '' : 's'} from ${ai.name}, marked "suggested". Tick the ones you want.`
             : `${ai.name} only suggested things already in your list.`;
           if (q) aiQuery.value = '';
+          mode = 'Browse';
           query = '';
           search.value = '';
           filter = new Set();
@@ -348,9 +379,8 @@ export function openPicker({ plan, date, kind, onDone, packet = null, keep = nul
       };
 
       body.append(
-        h('p', { class: 'hint' }, isWorkout ? 'Pick the exercises for this day only. The plan itself stays the same, and your logged sets are kept.' : 'Pick the meals for this day only. The plan itself stays the same.'),
-        chips,
-        search,
+        h('p', { class: 'hint' }, isWorkout ? new Date(date+'T12:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'}) + ' · ' + plannedDay(plan,date).label : 'Pick the meals for this day only. The plan itself stays the same.'),
+        ...(isWorkout ? [modes, search, chips] : [chips, search]),
         ...(aiBar ? [aiBar] : []), // (append() would print a null as the word "null")
         count,
         list,

@@ -101,18 +101,17 @@ function syncNavPill() {
   if (!navPill || nav.hidden) return;
   const active = nav.querySelector('.tab.active');
   if (!active) return;
-  const nr = nav.getBoundingClientRect();
-  const ar = active.getBoundingClientRect();
-  if (!ar.width || !ar.height) return;
+  const {offsetWidth: width, offsetHeight: height, offsetLeft: left, offsetTop: top} = active;
+  if (!width || !height) return;
   const rail = window.matchMedia('(min-width: 900px)').matches;
   if (rail) {
-    navPill.style.width = `${ar.width}px`;
-    navPill.style.height = `${ar.height}px`;
-    navPill.style.transform = `translate3d(0, ${ar.top - nr.top}px, 0)`;
+    navPill.style.width = `${width}px`;
+    navPill.style.height = `${height}px`;
+    navPill.style.transform = `translate3d(0, ${top}px, 0)`;
   } else {
-    navPill.style.width = `${ar.width}px`;
+    navPill.style.width = `${width}px`;
     navPill.style.height = '';
-    navPill.style.transform = `translate3d(${ar.left - nr.left}px, 0, 0)`;
+    navPill.style.transform = `translate3d(${left}px, 0, 0)`;
   }
   navPill.style.opacity = '1';
 }

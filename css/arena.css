@@ -130,17 +130,9 @@
 :root[data-style='arena'] .rest-bar.done .rest-title { color: var(--accent-ink); }
 
 /* ----- tab bar: the scoreboard footer, every label in mono ----- */
-:root[data-style='arena'] #nav { border-radius: 20px; background: #070a12; border-color: #1b2438; }
-:root[data-theme='light'][data-style='arena'] #nav { background: #0a0e18; border-color: #0a0e18; }
 :root[data-style='arena'] .tab { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #8f99b0; }
 :root[data-style='arena'] .tab.active { color: #ffc23d; }
 :root[data-style='arena'] .tab.active::after { display: none; }
-:root[data-style='arena'] .nav-pill { top: 0; height: 3px; background: transparent; }
-:root[data-style='arena'] .nav-pill::after { content: ''; display: block; width: 42%; height: 3px; margin: 0 auto; border-radius: 0 0 3px 3px; background: #ffc23d; }
-@media (min-width: 900px) {
-  :root[data-style='arena'] .nav-pill { border-radius: 14px; background: color-mix(in srgb, #ffc23d 14%, transparent); }
-  :root[data-style='arena'] .nav-pill::after { display: none; }
-}
 
 /* photos: the date like a scoreboard caption */
 :root[data-style='arena'] .ph-mark b { text-transform: uppercase; font-size: 24px; font-family: var(--font-display); font-weight: 900; }

@@ -1,6 +1,6 @@
 // Tests for set logging. Run: node tests/logging.mjs
 import { workoutMs, rowsFor, saveRows, startSession, finishSession, reopenSession, sessionState, sessionMs, workoutSummary, estimateMinutes, nextExercise, formatDuration } from '../js/logging.js';
-import { weightNumber, repsTarget, exerciseProgress, lastPerformance, formatSets, plannedSets } from '../js/stats.js';
+import { weightNumber, repsTarget, exerciseProgress, recentPerformances, lastPerformance, formatSets, plannedSets } from '../js/stats.js';
 
 let failed = 0;
 const eq = (name, got, want) => {
@@ -61,6 +61,8 @@ const records = {
   '2026-09-27': { sets: { w1: [{ w: 20, r: 12, done: true }, { w: 20, r: 12, done: true }, { w: 20, r: 10, done: true }] } },
 };
 // 2026-09-27 is day index 26 % 2 = 0 -> id w1; 2026-09-28 is idx 1 -> id w7, so its w1 data is ignored (wrong id) as expected
+const recent = recentPerformances(plan, { ...records, '2026-10-02': { sets: { w7: [{ done:true, r:8 }] } }, '2026-09-26': { ticks:{ w7:true }, weights:{ w7:15 } } }, '2026-10-02');
+eq('picker keeps the latest completed session per name and excludes today', [...recent].map(([name, value]) => [name, value.date, value.sets.length]), [['bench press', '2026-09-27', 3]]);
 eq('last performance finds the most recent matching day by name', lastPerformance(plan, records, '2026-10-02', 'Bench Press'), { date: '2026-09-27', sets: [{ w: 20, r: 12 }, { w: 20, r: 12 }, { w: 20, r: 10 }] });
 eq('last performance ignores unfinished sets', lastPerformance(plan, { '2026-09-27': { sets: { w1: [{ w: 20, r: 12, done: false }] } } }, '2026-10-02', 'Bench Press'), null);
 eq('last performance none', lastPerformance(plan, {}, '2026-10-02', 'Bench Press'), null);
